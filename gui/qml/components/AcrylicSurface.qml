@@ -7,12 +7,14 @@ Item {
     required property rect sourceRect
     required property bool reduceTransparency
     property real radius: 0
+    property bool translucentBacking: false
     readonly property bool effectEnabled: !reduceTransparency && !theme.highContrast
         && GraphicsInfo.shaderType === GraphicsInfo.RhiShader
 
     Rectangle {
         anchors.fill: parent
         radius: material.radius
+        visible: !material.translucentBacking || !material.effectEnabled
         color: material.theme.materialFallback
     }
     Loader {

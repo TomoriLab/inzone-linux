@@ -135,13 +135,15 @@ GitHub-hosted validation.
 
 The desktop uses Swift, Qt Quick 6.10 or later, and the pinned
 [Qt Bridge for Swift](https://github.com/qt/qtbridge-swift) `0.2.0-beta` revision.
-The desktop uses Fluent 2 Acrylic for the scrolling toolbar and Appearance menu.
-Choose a system, light, or dark theme and adjust transparency in **Appearance**.
+On Wayland, the navigation and workspace tint the desktop behind the window.
+KWin blurs the background when its Blur effect is enabled. The toolbar also
+softens settings as they scroll underneath. **Appearance** offers system, light
+and dark themes and a **Reduce transparency** option.
 [Fluent 2](https://fluent2.microsoft.design/)
 
-![INZONE Control showing sound profiles and the ten-band equalizer in the dark theme](docs/images/inzone-control.png)
+![The desktop background showing through INZONE Control beside the sound profile and equalizer](docs/images/inzone-control.png)
 
-*INZONE Control on native Wayland with a connected H9 II and the Music profile active.*
+*INZONE Control on KDE Wayland with a connected H9 II and the Music profile active.*
 
 Choose **Set up headset** to extract the required audio files from a local Sony
 INZONE Hub installer. If setup finds an existing installation, choose **Force

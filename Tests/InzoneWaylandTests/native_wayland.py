@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import struct
@@ -50,6 +51,16 @@ def inspect_application(arguments, environment, name, platform, selection, scale
     assert state["window"]["exposed"], state
     assert state["nativeWayland"] == (platform == "wayland"), state
     if platform == "wayland":
+        # A compositor can announce the extension while its blur effect is disabled.
+        capabilities = re.findall(r"ext_background_effect_manager_v1#\d+\.capabilities\((\d+)\)", output)
+        blur_region = ".set_blur_region(" in output
+        legacy_blur = re.search(r"org_kde_kwin_blur#\d+\.commit\(", output)
+        if state["renderingBackend"] == "software":
+            assert not blur_region and not legacy_blur, "Software rendering requested desktop blur."
+        elif any(int(flags) & 1 for flags in capabilities):
+            assert blur_region, "The compositor offered blur but the window did not request a region."
+        elif not capabilities and '"org_kde_kwin_blur_manager"' in output:
+            assert legacy_blur, "The window did not enable the compositor's KDE blur effect."
         assert len(state["screens"]) == 2, state
         assert 'set_app_id("dev.zeroday0619")' in output, "No Wayland app_id request was observed."
         assert "xdg_toplevel" in output, "No native desktop surface was observed."

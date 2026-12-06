@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Inzone.Desktop 1.0
 import "components"
 
 ApplicationWindow {
@@ -14,12 +15,16 @@ ApplicationWindow {
     visible: true
     title: "INZONE — Headset control"
     font.pixelSize: 14
-    color: theme.background
+    color: desktopTransparency ? "transparent" : theme.background
 
     property string appearanceMode: "system"
     property bool darkMode: appearanceMode === "system" ? Qt.styleHints.colorScheme === Qt.Dark : appearanceMode === "dark"
     property bool highContrast: Qt.styleHints.accessibility.contrastPreference === Qt.HighContrast
     property bool reduceTransparency: false
+    readonly property bool desktopTransparency: Qt.platform.pluginName.startsWith("wayland")
+        && navigation.GraphicsInfo.shaderType === GraphicsInfo.RhiShader && !highContrast && !reduceTransparency
+    WindowBlur { enabled: window.desktopTransparency }
+
     readonly property bool compactNavigation: width < 900
     readonly property int pageMargin: width < 900 ? 16 : 32
     readonly property real usableDialogHeight: Qt.inputMethod.visible && Qt.inputMethod.keyboardRectangle.height > 0
@@ -141,9 +146,11 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
         Rectangle {
+            id: navigation
+            objectName: "navigationRail"
             Layout.preferredWidth: window.compactNavigation ? 72 : 216
             Layout.fillHeight: true
-            color: theme.sidebar
+            color: window.desktopTransparency ? theme.navigationGlass : theme.sidebar
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.border }
             ColumnLayout {
                 anchors.fill: parent
@@ -200,17 +207,21 @@ ApplicationWindow {
                     Layout.bottomMargin: 8
                     spacing: 8
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: backend.connected ? theme.success : theme.disabledText }
-                    Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: backend.connected ? "Service connected" : "Service unavailable"; color: theme.secondaryText; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: backend.connected ? "Service connected" : "Service unavailable"; color: window.desktopTransparency ? theme.glassSecondaryText : theme.secondaryText; font.pixelSize: 12 }
                 }
             }
         }
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Rectangle {
+                objectName: "workspaceBackground"
+                anchors.fill: parent
+                color: window.desktopTransparency ? theme.workspaceGlass : theme.background
+            }
             Item {
                 id: workspaceScene
                 anchors.fill: parent
-                Rectangle { anchors.fill: parent; color: theme.background }
                 ScrollView {
                     id: contentScroll
                     objectName: "contentScroll"
@@ -267,6 +278,7 @@ ApplicationWindow {
                     sourceItem: workspaceScene
                     sourceRect: Qt.rect(0, 0, width, height)
                     reduceTransparency: window.reduceTransparency
+                    translucentBacking: window.desktopTransparency
                 }
                 MouseArea { anchors.fill: parent }
                 RowLayout {

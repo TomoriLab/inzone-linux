@@ -1,4 +1,5 @@
 #include "InzoneGuiRuntime.h"
+#include "WindowBlur.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -148,6 +149,7 @@ extern "C" void inzone_gui_configure(bool smoke_test, const char *screenshot_pat
                                      const char *diagnostics_path, bool platform_argument)
 {
     initializeResources();
+    registerWindowBlur();
     // A private Qt SDK must load matching QML and platform plugins instead of the desktop's Qt version.
     const QDir executableDirectory(QFileInfo(QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath()).absolutePath());
     const QString privateQt = executableDirectory.filePath(QStringLiteral("../lib/inzone-linux/qt"));

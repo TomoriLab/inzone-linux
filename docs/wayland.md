@@ -42,14 +42,21 @@ env -u DISPLAY QT_QPA_PLATFORM=wayland inzone-gui \
   --screenshot /tmp/inzone-native.png
 ```
 
-The screenshot captures only the application's own window. Explicit environment
-overrides remain visible in the diagnostic report.
+The screenshot saves the application's pixels, including the alpha channel on
+translucent surfaces. A desktop screenshot includes the background composed
+by the window manager. Explicit environment overrides appear in the report.
 
 If the Wayland socket is unavailable, check the desktop session and its Wayland
 connection environment. If the platform plugin is missing, install or repair the
 Qt Wayland runtime. Both conditions cause startup to fail.
 
 ## Runtime behavior
+
+The window requests compositor blur through the Wayland background effect
+protocol. Earlier Plasma releases expose the KWin blur protocol. When the
+compositor supplies neither effect, the desktop remains visible through the
+navigation and workspace tint. **Appearance → Reduce transparency** makes both
+surfaces opaque. [Wayland background effect](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-background-effect/ext-background-effect-v1.xml) · [KWin blur](https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/blur.xml)
 
 - A Wayland session selects the native Qt `wayland` platform. There is no implicit
   XWayland fallback when that session cannot be opened.

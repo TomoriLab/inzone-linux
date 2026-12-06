@@ -57,6 +57,11 @@ TestCase {
                 host_levels: {game_volume: 60, chat_volume: 50, mic_volume: 70, mic_mute: false},
                 presets: {flat: "Flat"}, automation: {enabled: false, rules: []}};
     }
+    function verifyRendered(item) {
+        // An idle Wayland window presents a new frame only after an update is requested.
+        desktop.update();
+        verify(waitForRendering(item));
+    }
     function init() {
         mockBackend.busy = false;
         mockBackend.refreshing = false;
@@ -72,7 +77,7 @@ TestCase {
         verify(desktop !== null);
         desktop.requestActivate();
         tryCompare(desktop, "active", true);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
     }
     function cleanup() {
         desktop.close();
@@ -114,10 +119,10 @@ TestCase {
     function openDependenciesDialog() {
         keyClick(Qt.Key_5, Qt.ControlModifier);
         tryCompare(desktop, "currentPage", 4);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         var button = control("aboutDependenciesButton");
         revealControl(button);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         verify(button.enabled);
         mouseClick(button);
         var dialog = control("dependenciesDialog");
@@ -152,6 +157,37 @@ TestCase {
         tryCompare(desktop, "reduceTransparency", true);
         compare(control("headerMaterial").effectEnabled, false);
         compare(mockBackend.calls.length, 0);
+    }
+    function test_desktopBackdropFollowsTheRendererAndAccessibilitySettings() {
+        let navigation = control("navigationRail");
+        let workspace = control("workspaceBackground");
+        let nativeGlass = Qt.platform.pluginName.startsWith("wayland")
+            && navigation.GraphicsInfo.shaderType === GraphicsInfo.RhiShader;
+        desktop.highContrast = false;
+        desktop.appearanceMode = "dark";
+        function alphaMatches(translucent) {
+            let frame = grabImage(desktop.contentItem);
+            let scale = frame.width / desktop.contentItem.width;
+            let y = Math.floor(frame.height * 0.6);
+            let railAlpha = frame.alpha(Math.floor(10 * scale), y);
+            let gutter = workspace.mapToItem(desktop.contentItem, 4, 0).x;
+            let workspaceAlpha = frame.alpha(Math.floor(gutter * scale), y);
+            if (!translucent)
+                return railAlpha === 255 && workspaceAlpha === 255;
+            return railAlpha > 0 && railAlpha < workspaceAlpha && workspaceAlpha < 255
+                && Math.abs(railAlpha - desktop.theme.navigationGlass.a * 255) < 2
+                && Math.abs(workspaceAlpha - desktop.theme.workspaceGlass.a * 255) < 2;
+        }
+        compare(desktop.desktopTransparency, nativeGlass);
+        tryVerify(function() { return alphaMatches(nativeGlass); });
+        desktop.reduceTransparency = true;
+        tryVerify(function() { return alphaMatches(false); });
+        desktop.reduceTransparency = false;
+        desktop.highContrast = true;
+        tryVerify(function() { return alphaMatches(false); });
+        desktop.highContrast = false;
+        desktop.appearanceMode = "light";
+        tryVerify(function() { return alphaMatches(nativeGlass); });
     }
     function test_highContrastUsesAnOpaqueHeader() {
         desktop.highContrast = true;
@@ -205,7 +241,7 @@ TestCase {
         tryCompare(dialog, "opened", true);
         mockBackend.setupStage = "error";
         mockBackend.setupDetail = "Cannot open installer. ".repeat(100);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         verifyDialogFitsWindow(dialog);
         let button = control("startSetupButton");
         let location = button.mapToItem(desktop.contentItem, 0, 0);
@@ -292,13 +328,13 @@ TestCase {
     function test_aboutLinksFitCompactViewport(data) {
         desktop.showNormal();
         tryCompare(desktop, "visibility", Window.Windowed);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         desktop.width = 640;
         desktop.height = 360;
         desktop.darkMode = data.darkMode;
         tryCompare(desktop, "width", 640);
         tryCompare(desktop, "height", 360);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
 
         var navigation = control("navigation4");
         var navigationPosition = navigation.mapToItem(desktop.contentItem, 0, 0);
@@ -307,7 +343,7 @@ TestCase {
         mouseClick(navigation);
         tryCompare(desktop, "currentPage", 4);
         var page = control("aboutPage");
-        verify(waitForRendering(page));
+        verifyRendered(page);
         var scroll = control("contentScroll");
         var pagePosition = page.mapToItem(scroll.contentItem, 0, 0);
         verify(pagePosition.x >= 0 && pagePosition.x + page.width <= scroll.width);
@@ -390,7 +426,7 @@ TestCase {
     function test_dependencyDialogsFitCompactViewport(data) {
         desktop.showNormal();
         tryCompare(desktop, "visibility", Window.Windowed);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         desktop.width = 640;
         desktop.height = 360;
         desktop.darkMode = data.darkMode;
@@ -526,7 +562,7 @@ TestCase {
     function test_compactViewportKeepsFieldsAccessible() {
         desktop.showNormal();
         tryCompare(desktop, "visibility", Window.Windowed);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         desktop.width = 640;
         desktop.height = 360;
         tryCompare(desktop, "width", 640);
@@ -567,7 +603,7 @@ TestCase {
         desktop.openProfileDialog(false);
         desktop.showNormal();
         tryCompare(desktop, "visibility", Window.Windowed);
-        verify(waitForRendering(desktop.contentItem));
+        verifyRendered(desktop.contentItem);
         desktop.width = 640;
         desktop.height = 360;
         tryCompare(desktop, "width", 640);

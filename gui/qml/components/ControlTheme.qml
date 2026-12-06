@@ -6,6 +6,9 @@ QtObject {
     readonly property SystemPalette system: SystemPalette { colorGroup: SystemPalette.Active }
     readonly property color background: highContrast ? system.window : dark ? "#171b28" : "#eff2f8"
     readonly property color sidebar: highContrast ? system.window : dark ? "#161925" : "#f8f9fd"
+    readonly property color navigationGlass: Qt.alpha(sidebar, dark ? 0.66 : 0.72)
+    readonly property color workspaceGlass: Qt.alpha(background, dark ? 0.74 : 0.80)
+    readonly property color glassSecondaryText: dark ? "#d5dced" : "#35425b"
     readonly property color surface: highContrast ? system.base : dark ? "#232938" : "#ffffff"
     readonly property color text: highContrast ? system.text : dark ? "#f1f3fc" : "#192339"
     readonly property color secondaryText: highContrast ? system.text : dark ? "#b5bfd4" : "#4d5b73"

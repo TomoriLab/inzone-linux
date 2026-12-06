@@ -9,7 +9,7 @@ if(INZONE_BUNDLED_QT_PREFIX)
     list(PREPEND CMAKE_PREFIX_PATH "${INZONE_BUNDLED_QT_PREFIX}")
 endif()
 find_package(PkgConfig REQUIRED)
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick WaylandClient)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui GuiPrivate Qml Quick WaylandClient)
 if(INZONE_BUNDLED_QT_PREFIX)
     file(REAL_PATH "${INZONE_BUNDLED_QT_PREFIX}" INZONE_REAL_QT_PREFIX)
     file(REAL_PATH "${Qt6Core_DIR}" INZONE_QT_CORE_DIRECTORY)
@@ -67,10 +67,26 @@ add_library(InzoneDBus STATIC Sources/CInzoneDBus/InzoneDBus.c)
 target_include_directories(InzoneDBus PUBLIC Sources/CInzoneDBus/include)
 target_link_libraries(InzoneDBus PUBLIC PkgConfig::SYSTEMD)
 
-add_library(InzoneGuiRuntime STATIC Sources/CInzoneGuiRuntime/InzoneGuiRuntime.cpp)
+pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+find_program(INZONE_WAYLAND_SCANNER wayland-scanner REQUIRED)
+add_library(InzoneGuiRuntime STATIC
+    Sources/CInzoneGuiRuntime/InzoneGuiRuntime.cpp
+    Sources/CInzoneGuiRuntime/WindowBlur.cpp)
+set_target_properties(InzoneGuiRuntime PROPERTIES AUTOMOC ON)
+foreach(protocol IN ITEMS ext-background-effect-v1 kde-blur)
+    set(definition "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneGuiRuntime/protocols/${protocol}.xml")
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/${protocol}-client.h")
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/${protocol}-protocol.c")
+    add_custom_command(OUTPUT "${header}" "${source}"
+        COMMAND "${INZONE_WAYLAND_SCANNER}" client-header "${definition}" "${header}"
+        COMMAND "${INZONE_WAYLAND_SCANNER}" private-code "${definition}" "${source}"
+        DEPENDS "${definition}" VERBATIM)
+    target_sources(InzoneGuiRuntime PRIVATE "${header}" "${source}")
+endforeach()
+target_include_directories(InzoneGuiRuntime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(InzoneGuiRuntime PUBLIC Sources/CInzoneGuiRuntime/include)
 target_compile_definitions(InzoneGuiRuntime PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
-target_link_libraries(InzoneGuiRuntime PRIVATE Qt6::Core Qt6::Gui Qt6::Quick)
+target_link_libraries(InzoneGuiRuntime PRIVATE Qt6::GuiPrivate Qt6::Quick PkgConfig::WAYLAND_CLIENT)
 qt_add_resources(InzoneGuiRuntime inzone_icons
     PREFIX "/inzone"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/gui"
@@ -190,7 +206,8 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
     target_compile_definitions(inzone-gui-tests PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
-    target_link_libraries(inzone-gui-tests PRIVATE Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
+    target_include_directories(inzone-gui-tests PRIVATE Sources/CInzoneGuiRuntime)
+    target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
 
     # The integration fixture loads the same C client API used by the Swift GUI.
     add_library(InzoneDBusTestClient SHARED Sources/CInzoneDBus/InzoneDBus.c)

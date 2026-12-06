@@ -8,6 +8,18 @@ Copyright: 2026 Euiseo Cha
 License: MIT
  See LICENSE.inzone-linux for the complete license text.
 
+Files: Sources/CInzoneGuiRuntime/protocols/ext-background-effect-v1.xml
+Copyright: 2015 Martin Gräßlin and Marco Martin
+           2020 Vlad Zahorodnii
+           2024 Xaver Hugl
+License: MIT
+ See the permission notice in the protocol definition in source.tar.xz.
+
+Files: Sources/CInzoneGuiRuntime/protocols/kde-blur.xml
+Copyright: 2015 Martin Gräßlin and Marco Martin
+License: LGPL-2.1-or-later
+ On Debian systems the full license text is in /usr/share/common-licenses/LGPL-2.1.
+
 Files: embedded QtBridge code
 Copyright: 2025-2026 The Qt Company Ltd.
 License: LGPL-3.0-only and GPL-3.0-only

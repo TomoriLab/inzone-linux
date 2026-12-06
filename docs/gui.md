@@ -33,9 +33,9 @@ The desktop has been tested with Swift 6.3.3 and Qt 6.11.2 and 6.12.0.
 | Requirement | Minimum or required component |
 | --- | --- |
 | Swift | 6.3 |
-| Qt | 6.10, including Core private headers, Qt Quick Controls and Layouts, Qt Wayland Client, and its platform plugin |
+| Qt | 6.10, including Core and Gui private headers, Qt Quick Controls and Layouts, Qt Wayland Client, and its platform plugin |
 | Build tools | CMake 3.29, Ninja, pkg-config, and host `wayland-scanner` (`libwayland-bin` on Debian/Ubuntu) |
-| D-Bus library | libsystemd development headers |
+| System libraries | libsystemd and Wayland client development headers |
 | Tests, enabled by default | Qt Quick Test, Qt Test, the QtTest QML module, Python 3, and `dbus-run-session` |
 
 `BUILD_TESTING` defaults to `ON`, so the test requirements also apply to the
@@ -141,16 +141,19 @@ declaration, so the list marks its license as unavailable.
 
 ### Presentation and accessibility
 
-The fixed toolbar and Appearance menu sample the application content beneath
-them. Acrylic softens that content with blur, tint and grain. The navigation
-rail, audio settings and dialogs use solid surfaces. The equalizer uses a
-stronger zero line and fills each band from zero towards its selected gain.
+On native Wayland, the navigation rail and space around the control cards
+show a tinted view of the desktop behind the window. Compositors can blur
+that background through the Wayland background effect protocol or the older
+KWin blur protocol. With compositor blur disabled or unavailable, the desktop
+still shows through the tint. The fixed toolbar and Appearance menu also soften
+scrolling application content with blur and grain. Audio controls and dialogs
+use solid surfaces. The equalizer fills each band from zero to the selected gain.
 [Microsoft Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic) · [Apple HIG materials](https://developer.apple.com/design/human-interface-guidelines/materials)
 
 **Appearance** follows the system theme by default. Light, Dark and Reduce
-transparency apply to the current window. The software renderer uses solid
-surfaces. The platform high-contrast preference also selects solid surfaces
-and the system palette. Keyboard focus scrolls clear of the toolbar.
+transparency apply to the current window. Reduce transparency makes the whole
+window opaque and turns off blur. The Qt Quick software renderer uses solid
+surfaces. High contrast also selects solid surfaces and the system palette. Keyboard focus scrolls clear of the toolbar.
 
 The portable Qt shader bundle ships with the QML. After editing the fragment
 shader, regenerate it with Qt Shader Tools from the repository root.
