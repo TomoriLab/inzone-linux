@@ -13,18 +13,21 @@ public struct InstallOptions: Sendable {
     public let home: URL
     public let binary: URL
     public let payload: URL?
+    public let assetsDirectory: URL
     public let expectedPluginSHA256: String
     public let installExecutable: Bool
     public let requireFreshSetup: Bool
 
     public init(
         repository: URL, home: URL, binary: URL, payload: URL? = nil,
-        expectedPluginSHA256: String, installExecutable: Bool = true, requireFreshSetup: Bool = false
+        expectedPluginSHA256: String, installExecutable: Bool = true, requireFreshSetup: Bool = false,
+        assetsDirectory: URL? = nil
     ) {
         self.repository = repository
         self.home = home
         self.binary = binary
         self.payload = payload
+        self.assetsDirectory = assetsDirectory ?? repository.appendingPathComponent("assets", isDirectory: true)
         self.expectedPluginSHA256 = expectedPluginSHA256
         self.installExecutable = installExecutable
         self.requireFreshSetup = requireFreshSetup
@@ -95,7 +98,9 @@ public struct Installer {
         let binaryFile = try readDataAndSafeRegularFilePermissions(from: binary)
         try validateInstallExecutable(binaryFile.data, name: binary.lastPathComponent)
         let repository = options.repository.standardizedFileURL.resolvingSymlinksInPath()
-        let native = repository.appendingPathComponent("native/inzone_dsp.so")
+        let pluginPath = repository.appendingPathComponent("native/inzone_dsp.so")
+        // Debian links its setup resource to the architecture-specific copy of the plugin.
+        let native = options.installExecutable ? pluginPath : pluginPath.resolvingSymlinksInPath()
         guard isFile(native) else {
             throw InzoneError.message("The native DSP plugin is missing. Run: make native-build")
         }
@@ -108,7 +113,7 @@ public struct Installer {
             "inzonevirtualizer.dll", "shp_for_game_v2.0_512tap.hki",
             "downmix.hki", "wh_g910n_standard.ba",
         ].map { payload.appendingPathComponent($0) }
-        required += ["sony-eq-tables.json", "sony-presets.json"].map { repository.appendingPathComponent("assets/\($0)") }
+        required += ["sony-eq-tables.json", "sony-presets.json"].map { options.assetsDirectory.appendingPathComponent($0) }
         guard required.allSatisfy(isFile) else { throw InzoneError.message("Assets are missing. Run: make assets") }
         let templates = ["fps", "music", "voice", "balanced", "original"]
         let configFiles = templates.map { $0 + ".conf" } + [
@@ -134,7 +139,7 @@ public struct Installer {
         defer { try? manager.removeItem(at: preparedAssets) }
         try FilterBank.export(payload: payload, destination: preparedAssets)
         for name in ["sony-eq-tables.json", "sony-presets.json"] {
-            try copy(repository.appendingPathComponent("assets/\(name)"), to: preparedAssets.appendingPathComponent(name))
+            try copy(options.assetsDirectory.appendingPathComponent(name), to: preparedAssets.appendingPathComponent(name))
         }
         try writeJSON(["name": pluginName, "sha256": digest], to: preparedAssets.appendingPathComponent("plugin.json"))
         let paths = InzonePaths(home: home)

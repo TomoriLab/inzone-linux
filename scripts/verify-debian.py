@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import xml.etree.ElementTree as ET
 
 
 EXECUTABLES = ("inzone-profile", "inzone-tools", "inzone-service", "inzone-gui")
@@ -44,6 +45,9 @@ REQUIRED_FILES = (
     "usr/lib/systemd/user/inzone-filter-chain.service",
     "usr/lib/udev/rules.d/70-inzone-h9-ii.rules",
     "usr/lib/ladspa/inzone_dsp.so",
+    "usr/lib/inzone-linux/repair/inzone_dsp.so",
+    "usr/libexec/inzone-linux/repair-system",
+    "usr/share/polkit-1/actions/dev.zeroday0619.inzone.policy",
     "usr/share/inzone-linux/setup/README.md",
     "usr/share/inzone-linux/setup/configs/balanced.conf",
     "usr/share/inzone-linux/setup/configs/filter-chain.conf",
@@ -163,6 +167,23 @@ def check_files(root: Path) -> None:
     require(desktop.get("StartupWMClass") == "dev.zeroday0619", "Unexpected desktop application identity")
     require((root / "usr/lib/ladspa/inzone_dsp.so").read_bytes() == (root / "usr/share/inzone-linux/setup/native/inzone_dsp.so").read_bytes(),
             "The setup DSP plugin differs from the system plugin")
+    plugin = root / "usr/lib/ladspa/inzone_dsp.so"
+    reference = root / "usr/lib/inzone-linux/repair/inzone_dsp.so"
+    helper = root / "usr/libexec/inzone-linux/repair-system"
+    require(not reference.samefile(plugin) and reference.read_bytes() == plugin.read_bytes(),
+            "The DSP repair copy must be independent and match the installed plugin")
+    require(os.access(helper, os.X_OK), "The Polkit repair helper is not executable")
+    for file in (reference, root / "usr/share/inzone-linux/setup/configs/udev/70-inzone-h9-ii.rules"):
+        require(hashlib.sha256(file.read_bytes()).hexdigest() in helper.read_text(),
+                f"The repair helper does not pin {file.name}")
+    policy = ET.parse(root / "usr/share/polkit-1/actions/dev.zeroday0619.inzone.policy")
+    action = policy.find("action[@id='dev.zeroday0619.inzone.repair-system']")
+    require(action is not None, "The system repair Polkit action is missing")
+    require(action.findtext("annotate[@key='org.freedesktop.policykit.exec.path']") == "/usr/libexec/inzone-linux/repair-system"
+            and action.findtext("annotate[@key='org.freedesktop.policykit.exec.argv1']") == "--repair"
+            and action.findtext("defaults/allow_active") == "auth_admin"
+            and action.findtext("defaults/allow_inactive") == "no" and action.findtext("defaults/allow_any") == "no",
+            "Unexpected Polkit authorization scope for system repair")
 
 
 def check_manifest(root: Path) -> dict:

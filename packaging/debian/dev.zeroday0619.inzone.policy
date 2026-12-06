@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+  <vendor>TomoriLab</vendor>
+  <vendor_url>https://github.com/TomoriLab/inzone-linux</vendor_url>
+  <icon_name>dev.zeroday0619</icon_name>
+  <action id="dev.zeroday0619.inzone.repair-system">
+    <description>Repair INZONE system files</description>
+    <description xml:lang="ko">INZONE 시스템 파일 복구</description>
+    <message>Authentication is required to restore the packaged INZONE DSP plugin or headset USB access rule.</message>
+    <message xml:lang="ko">패키지의 INZONE DSP 플러그인이나 헤드셋 USB 접근 규칙을 복구하려면 관리자 인증이 필요합니다.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/inzone-linux/repair-system</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--repair</annotate>
+  </action>
+</policyconfig>

@@ -83,6 +83,12 @@ release from Sony if needed. To select a specific file, use
 with status 3 when setup already exists. Choose **Force update** in the GUI
 or rerun the command with `--force` to confirm.
 
+If the packaged DSP plugin or udev rule is missing, damaged, or has unexpected
+permissions, **Repair system files…** appears in the setup dialog. The package
+recommends `pkexec` for this operation. The helper restores the affected files
+from the package and reloads udev after replacing its rule. Reinstall the
+package if its repair copies fail verification.
+
 To fetch just the installer before setup, run `inzone-tools fetch --download-only`.
 The packaged command reads the catalog under its installation prefix and
 stores downloaded files in `$XDG_CACHE_HOME/inzone-linux/setup/downloads/`

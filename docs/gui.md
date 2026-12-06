@@ -93,6 +93,13 @@ file size and SHA-256 before extracting audio assets.
 To select a particular installer, browse for the EXE, paste its absolute path
 or drop it on the path field. Setup works before the audio service is available.
 
+User setup reads the packaged templates and writes the new configuration with
+your account's permissions. On Debian, opening the dialog also checks the system
+DSP plugin and the headset USB access rule. If either needs repair, choose
+**Repair system files…**. KDE Plasma and GNOME use the session's Polkit agent
+to request administrator authentication. Cancelling leaves the repair available
+to retry. [Polkit authentication agents](https://www.freedesktop.org/software/polkit/docs/latest/pkexec.1.html)
+
 Extraction requires 7-Zip and .NET 10. The first extraction can obtain the pinned
 ILSpy tool from NuGet. When setup detects existing INZONE assets or managed
 configuration, **Cancel** returns to the file selection and **Force update**

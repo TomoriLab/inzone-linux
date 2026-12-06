@@ -114,26 +114,17 @@ public struct PackagedSetup: Sendable {
             try await workspace.fetch(installer: options.installer, discover: options.automatic)
             assetSource = workspace.directory
         }
-        let staged = manager.temporaryDirectory.appendingPathComponent("inzone-package-setup-\(UUID().uuidString)")
-        try manager.createDirectory(at: staged, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? manager.removeItem(at: staged) }
-        for name in ["configs", "docs", "README.md"] {
-            try manager.copyItem(at: resources.appendingPathComponent(name), to: staged.appendingPathComponent(name))
+        let assets = assetSource.appendingPathComponent("assets", isDirectory: true)
+        for name in ["sony-eq-tables.json", "sony-presets.json"] where !manager.fileExists(atPath: assets.appendingPathComponent(name).path) {
+            throw InzoneError.message("Prepared assets are missing \(name). Supply a directory containing assets/ and analysis/payload/, or use --download.")
         }
-        let plugin = try Data(contentsOf: resources.appendingPathComponent("native/inzone_dsp.so"))
-        try AtomicFile.write(plugin, to: staged.appendingPathComponent("native/inzone_dsp.so"), permissions: 0o755)
-        for name in ["sony-eq-tables.json", "sony-presets.json"] {
-            let source = assetSource.appendingPathComponent("assets/" + name)
-            guard manager.fileExists(atPath: source.path) else {
-                throw InzoneError.message("Prepared assets are missing \(name). Supply a directory containing assets/ and analysis/payload/, or use --download.")
-            }
-            try AtomicFile.write(Data(contentsOf: source), to: staged.appendingPathComponent("assets/" + name))
-        }
+        let digest = try Digests.sha256(file: resources.appendingPathComponent("native/inzone_dsp.so"))
         try Installer(
             options: InstallOptions(
-                repository: staged, home: options.home, binary: binary,
+                repository: resources, home: options.home, binary: binary,
                 payload: assetSource.appendingPathComponent("analysis/payload"),
-                expectedPluginSHA256: Digests.sha256(plugin), installExecutable: false, requireFreshSetup: requireFreshSetup
+                expectedPluginSHA256: digest, installExecutable: false,
+                requireFreshSetup: requireFreshSetup, assetsDirectory: assets
             ),
             effectiveUserIDProvider: effectiveUserIDProvider, runtimeHomeProvider: runtimeHomeProvider
         ).run()

@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 from email.utils import format_datetime
 import gzip
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +16,15 @@ arguments = parser.parse_args()
 root = arguments.staging_root.resolve(strict=True)
 if root == Path('/') or not (root / 'usr/bin/inzone-gui').is_file():
     parser.error('The staging root must contain the packaged application.')
+# Keep the stripped DSP bytes independent of the file that the helper can repair.
+plugin = (root / 'usr/lib/ladspa/inzone_dsp.so').read_bytes()
+reference = root / 'usr/lib/inzone-linux/repair/inzone_dsp.so'
+reference.parent.mkdir(parents=True, exist_ok=True)
+reference.write_bytes(plugin)
+rule = (root / 'usr/lib/udev/rules.d/70-inzone-h9-ii.rules').read_bytes()
+helper = root / 'usr/libexec/inzone-linux/repair-system'
+helper.write_text(helper.read_text().replace('@PLUGIN_SHA256@', hashlib.sha256(plugin).hexdigest())
+                  .replace('@RULE_SHA256@', hashlib.sha256(rule).hexdigest()))
 epoch = int(os.environ.get('SOURCE_DATE_EPOCH') or subprocess.check_output(
     ['git', '-C', str(Path(__file__).resolve().parent.parent), 'log', '-1', '--format=%ct'], text=True).strip())
 changelog = f'''inzone-linux ({arguments.version}) unstable; urgency=medium

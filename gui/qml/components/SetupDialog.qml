@@ -12,7 +12,7 @@ Dialog {
     modal: true
     title: "Set up from INZONE Hub"
     padding: 16
-    readonly property bool running: app.backend.setupStage === "running"
+    readonly property bool running: app.backend.setupStage === "running" || app.backend.systemRepairStage === "running"
     property string pendingPath: ""
     component DialogHeading: Label {
         leftPadding: 16; rightPadding: 16; topPadding: 16; bottomPadding: 6
@@ -20,7 +20,7 @@ Dialog {
         textFormat: Text.PlainText; wrapMode: Text.WordWrap
     }
     header: DialogHeading { text: dialog.title }
-    onOpened: pathInput.forceActiveFocus()
+    onOpened: { pathInput.forceActiveFocus(); app.backend.checkSystemFiles(); }
     closePolicy: running ? Popup.NoAutoClose : Popup.CloseOnEscape
     background: Rectangle { radius: 12; color: dialog.app.theme.surface; border.color: dialog.app.theme.controlBorder }
 
@@ -39,6 +39,18 @@ Dialog {
             id: form
             width: formScroll.availableWidth
             spacing: 10
+            Label {
+                Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.WordWrap
+                visible: text.length > 0
+                text: dialog.app.backend.systemRepairStage === "running" ? "Waiting for administrator authentication and system file repair…" : dialog.app.backend.systemRepairDetail
+                Accessible.role: Accessible.StatusBar
+            }
+            ActionButton {
+                objectName: "repairSystemFilesButton"; theme: dialog.app.theme; text: "Repair system files…"
+                visible: dialog.app.backend.systemRepairStage === "required"
+                enabled: !dialog.running && !dialog.app.backend.busy
+                onClicked: dialog.app.backend.repairSystemFiles()
+            }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                 text: "Setup looks for a verified INZONE Hub installer in Downloads and the setup cache. If none is found, it downloads the supported version from Sony."
@@ -86,7 +98,7 @@ Dialog {
                     id: statusLabel
                     objectName: "setupStatus"
                     width: statusView.availableWidth; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                    text: dialog.running ? "Finding the installer and preparing audio assets…" : dialog.app.backend.setupDetail
+                    text: dialog.app.backend.setupStage === "running" ? "Finding the installer and preparing audio assets…" : dialog.app.backend.setupDetail
                     color: dialog.app.backend.setupStage === "error" ? dialog.app.theme.danger : dialog.app.theme.text
                     Accessible.role: Accessible.StatusBar
                 }
