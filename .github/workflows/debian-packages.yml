@@ -39,7 +39,7 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
         run: |
           "$RUNNER_TEMP/actionlint" -color
-          shellcheck scripts/ci/*.sh scripts/build-debian*.sh
+          shellcheck scripts/ci/*.sh scripts/build-debian*.sh packaging/debian/repair-system
           python3 -m compileall -q scripts packaging/debian
 
   package:
@@ -81,7 +81,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            binutils build-essential ca-certificates curl dbus dpkg-dev git gnupg \
+            binutils build-essential ca-certificates curl dbus dpkg-dev fakeroot git gnupg \
             ladspa-sdk libarchive-tools libcurl4-openssl-dev libedit2 libgcc-13-dev \
             libncurses-dev libpython3-dev libsqlite3-0 libstdc++-13-dev \
             libsystemd-dev libwayland-bin libxml2-dev libz3-dev lintian ninja-build patchelf \
@@ -107,6 +107,11 @@ jobs:
         run: |
           make -C native SWIFTC="$SWIFT_TOOLCHAIN/usr/bin/swiftc" \
             2>&1 | tee "$LOG_DIRECTORY/setup-dsp-build.log"
+          export INZONE_TEST_ROOT_OWNED_RESOURCES="$RUNNER_TEMP/root-owned-setup"
+          mkdir -p "$INZONE_TEST_ROOT_OWNED_RESOURCES"/{configs,docs,native}
+          sudo install -d -m 0755 "$INZONE_TEST_ROOT_OWNED_RESOURCES/configs/systemd"
+          touch "$INZONE_TEST_ROOT_OWNED_RESOURCES"/{README.md,native/inzone_dsp.so}
+          fakeroot -- python3 Tests/InzoneGUITests/system_repair.py packaging/debian/repair-system
           "$SWIFT_TOOLCHAIN/usr/bin/swift" test --jobs 2 \
             --scratch-path "$RUNNER_TEMP/setup-tests" --disable-automatic-resolution \
             --filter 'InstallationTests|InstallCoordinatorTests|PackagedSetupTests' \

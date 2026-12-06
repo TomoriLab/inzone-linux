@@ -10,7 +10,9 @@ import tempfile
 
 
 with tempfile.TemporaryDirectory(prefix="inzone-installer-paths-") as temporary:
-    directory = Path(temporary)
+    prefix = Path(temporary)
+    directory = prefix / "bin"
+    directory.mkdir()
     gui = directory / "inzone-gui"
     shutil.copy2(sys.argv[1], gui)
     downloads = directory / "Downloads"
@@ -24,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="inzone-installer-paths-") as temporary:
     helper = directory / "inzone-tools"
     helper.write_text("""#!/bin/sh
 printf '%s\\n' "$@" >> "$INZONE_TEST_SETUP_CALLS"
-[ "$4" = --force ] || exit 3
+case " $* " in *" --force "*) exit 0 ;; *) exit 3 ;; esac
 """)
     helper.chmod(0o755)
     template = """import QtQuick
@@ -54,10 +56,55 @@ Window {
         }
     }
 }"""
-    (directory / "Main.qml").write_text(template.replace("TEST_DIRECTORY", json.dumps(str(directory)))
-                                       .replace("TEST_INSTALLER", json.dumps(link.as_uri())))
     environment = dict(os.environ, HOME=temporary, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                        INZONE_TEST_SETUP_CALLS=str(calls))
-    subprocess.run([str(gui)], env=environment, timeout=10, check=True)
-    expected = ["setup", "--installer", str(installer)]
-    assert calls.read_text().splitlines() == expected + expected + ["--force"]
+    for selection, expected in [(link.as_uri(), ["setup", "--installer", str(installer)]), ("", ["setup", "--auto"])]:
+        calls.unlink(missing_ok=True)
+        (directory / "Main.qml").write_text(template.replace("TEST_DIRECTORY", json.dumps(str(directory)))
+                                           .replace("TEST_INSTALLER", json.dumps(selection)))
+        subprocess.run([str(gui)], env=environment, timeout=10, check=True)
+        assert calls.read_text().splitlines() == expected + expected + ["--force"]
+
+    repair = prefix / "libexec/inzone-linux/repair-system"
+    repair.parent.mkdir(parents=True)
+    repair.write_text("""#!/bin/sh
+printf '%s\\n' "$@" >> "$INZONE_TEST_SETUP_CALLS"
+case "$1" in
+    --check) echo "The system DSP plugin needs repair."; exit "$CHECK_STATUS" ;;
+    --request) exit "$AUTH_STATUS" ;;
+    *) exit 2 ;;
+esac
+""")
+    repair.chmod(0o755)
+    bridge = """import QtQuick
+Window {
+    id: app
+    required property QtObject backend
+    Timer {
+        running: true; repeat: true; interval: 20
+        property int phase: 0
+        onTriggered: {
+            app.backend.poll()
+            if (phase === 0) { app.backend.checkSystemFiles(); phase++; return }
+            let stage = app.backend.systemRepairStage
+            if (stage === "checking" || stage === "running") return
+            if (phase === 1) {
+                if (stage !== CHECK_STAGE) { console.error(stage); Qt.exit(1); return }
+                app.backend.repairSystemFiles(); phase++; return
+            }
+            if (stage !== RESULT || !app.backend.systemRepairDetail.includes(DETAIL)) {
+                console.error(stage, app.backend.systemRepairDetail); Qt.exit(2); return
+            }
+            Qt.quit()
+        }
+    }
+}"""
+    for desktop in ("KDE", "GNOME"):
+        for check, auth, result, detail in [(0, 0, "idle", ""), (10, 126, "required", "cancelled"),
+                                            (10, 127, "required", "denied"), (10, 0, "done", "ready")]:
+            calls.unlink(missing_ok=True)
+            (directory / "Main.qml").write_text(bridge.replace("CHECK_STAGE", json.dumps("required" if check else "idle"))
+                                               .replace("RESULT", json.dumps(result)).replace("DETAIL", json.dumps(detail)))
+            env = dict(environment, XDG_CURRENT_DESKTOP=desktop, CHECK_STATUS=str(check), AUTH_STATUS=str(auth))
+            subprocess.run([str(gui)], env=env, timeout=10, check=True)
+            assert calls.read_text().splitlines() == (["--check", "--request"] if check else ["--check"])

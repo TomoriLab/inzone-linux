@@ -313,6 +313,27 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testAutomaticFetchDownloadsThePinnedReleaseWhenNoLocalInstallerMatches() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let remote = StubProtocol.register(.init(body: fixture.installer))
+        _ = try fixture.writeMetadata(currentURL: remote)
+        let local = fixture.directory.appendingPathComponent("user-downloads")
+        let cache = fixture.directory.appendingPathComponent("cache")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        let unrelated = local.appendingPathComponent("Unknown.exe")
+        try Data(repeating: 0, count: fixture.installer.count).write(to: unrelated)
+        let target = cache.appendingPathComponent("downloads/" + remote.lastPathComponent)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("partial".utf8).write(to: target)
+        let fetcher = AssetFetcher(options: .init(repository: cache, downloadOnly: true,
+                catalog: fixture.directory.appendingPathComponent("evidence/installer.json"), userDownloads: local),
+            runner: ScriptedRunner.unused(), configuration: Self.configuration(), environment: [:])
+        try await fetcher.run()
+        XCTAssertEqual(try Data(contentsOf: target), fixture.installer)
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data(repeating: 0, count: fixture.installer.count))
+    }
+
     func testExplicitMissingInstallerDoesNotFallBackToDownload() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

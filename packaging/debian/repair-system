@@ -1,0 +1,93 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+prefix=/usr
+lock=/run/inzone-linux-system-repair.lock
+helper=/usr/libexec/inzone-linux/repair-system
+authorizer=/usr/bin/pkexec
+udevadm=/usr/bin/udevadm
+plugin=$prefix/lib/ladspa/inzone_dsp.so
+rule=$prefix/lib/udev/rules.d/70-inzone-h9-ii.rules
+plugin_source=$prefix/lib/inzone-linux/repair/inzone_dsp.so
+rule_source=$prefix/share/inzone-linux/setup/configs/udev/70-inzone-h9-ii.rules
+plugin_hash=@PLUGIN_SHA256@
+rule_hash=@RULE_SHA256@
+
+fail() { echo "$1" >&2; exit 1; }
+verified() {
+    [ -f "$1" ] && [ ! -L "$1" ] &&
+        printf '%s  %s\n' "$2" "$1" | sha256sum --check --status -
+}
+matches() {
+    verified "$1" "$2" && [ "$(stat -c '%u:%g:%a' -- "$1")" = "0:0:$3" ]
+}
+trusted_directory() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = 0 ] &&
+        [ "$((0$(stat -c %a -- "$1") & 022))" -eq 0 ]
+}
+
+[ "$#" -eq 1 ] || exit 2
+case "$1" in
+    --check|--request) ;;
+    --repair)
+        [ "$(id -u)" = 0 ] || fail "System file repair requires administrator authorization."
+        exec 9>"$lock"
+        flock --exclusive 9
+        ;;
+    *) exit 2 ;;
+esac
+
+if ! verified "$plugin_source" "$plugin_hash" || ! verified "$rule_source" "$rule_hash"; then
+    fail "The packaged repair copies are missing or damaged. Reinstall the inzone-linux package."
+fi
+need_plugin=0
+need_rule=0
+matches "$plugin" "$plugin_hash" 755 || need_plugin=1
+matches "$rule" "$rule_hash" 644 || need_rule=1
+[ "$need_plugin$need_rule" != 00 ] || exit 0
+
+case "$1" in
+    --check)
+        if [ "$need_plugin" = 1 ]; then echo "The system DSP plugin needs repair."; fi
+        if [ "$need_rule" = 1 ]; then echo "The headset USB access rule needs repair."; fi
+        exit 10
+        ;;
+    --request)
+        [ -x "$authorizer" ] || fail "Install pkexec to use desktop administrator authentication."
+        exec "$authorizer" --disable-internal-agent "$helper" --repair
+        ;;
+esac
+
+temporary=
+trap 'if [ -n "$temporary" ]; then rm -rf -- "$temporary"; fi' EXIT
+trap 'exit 1' HUP INT TERM
+restore_file() {
+    source_file=$1 target=$2 digest=$3 mode=$4
+    directory=${target%/*}
+    trusted_directory "${directory%/*}" || fail "The system library directory is not trusted."
+    if [ ! -e "$directory" ]; then mkdir -m 755 -- "$directory"; fi
+    trusted_directory "$directory" || fail "The system file directory is not trusted."
+    [ ! -d "$target" ] || fail "A directory occupies the expected system file path."
+    temporary=$(mktemp -d -- "$directory/.inzone-repair.XXXXXXXX")
+    install -o root -g root -m "$mode" -- "$source_file" "$temporary/new"
+    verified "$temporary/new" "$digest" || fail "The repair copy changed. Retry with the current package."
+    if [ "$target" = "$rule" ] && { [ -e "$target" ] || [ -L "$target" ]; }; then
+        cp -aT -- "$target" "$temporary/old"
+    fi
+    mv -fT -- "$temporary/new" "$target"
+    if [ "$target" = "$rule" ] && ! "$udevadm" control --reload-rules; then
+        if [ -e "$temporary/old" ] || [ -L "$temporary/old" ]; then
+            mv -fT -- "$temporary/old" "$target"
+        else
+            rm -f -- "$target"
+        fi
+        fail "udev could not reload its rules. Check systemd-udevd and retry."
+    fi
+    rm -rf -- "$temporary"
+    temporary=
+}
+
+if [ "$need_plugin" = 1 ]; then restore_file "$plugin_source" "$plugin" "$plugin_hash" 755; fi
+if [ "$need_rule" = 1 ]; then restore_file "$rule_source" "$rule" "$rule_hash" 644; fi

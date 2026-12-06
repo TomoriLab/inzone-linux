@@ -83,11 +83,22 @@ sd-bus library.
 
 ## Initialize from an INZONE Hub installer
 
-Open **Set up headset** in the navigation rail. Browse for Sony’s Windows
-installer, paste its absolute path, or drop the file on the path field. Select
-**Set up**. The helper verifies the installer against the supported versions
-and extracts the audio assets without launching the EXE. This works before
-the audio control service is available.
+Open **Set up headset** and select **Set up** with the installer field empty.
+The GUI runs `inzone-tools setup --auto`. It checks the setup cache and the
+desktop Downloads folder for supported EXEs, including renamed files. If
+several versions match, it uses the newest catalog entry available locally.
+If none match, it downloads the pinned version from Sony. Setup checks the
+file size and SHA-256 before extracting audio assets.
+
+To select a particular installer, browse for the EXE, paste its absolute path
+or drop it on the path field. Setup works before the audio service is available.
+
+User setup reads the packaged templates and writes the new configuration with
+your account's permissions. On Debian, opening the dialog also checks the system
+DSP plugin and the headset USB access rule. If either needs repair, choose
+**Repair system files…**. KDE Plasma and GNOME use the session's Polkit agent
+to request administrator authentication. Cancelling leaves the repair available
+to retry. [Polkit authentication agents](https://www.freedesktop.org/software/polkit/docs/latest/pkexec.1.html)
 
 Extraction requires 7-Zip and .NET 10. The first extraction can obtain the pinned
 ILSpy tool from NuGet. When setup detects existing INZONE assets or managed

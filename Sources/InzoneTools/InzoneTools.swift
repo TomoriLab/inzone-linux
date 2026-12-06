@@ -11,6 +11,8 @@ struct InzoneToolsCommand {
 
     fetch               Download, verify, extract, and decode the pinned Sony assets
       --installer FILE --offline --download-only --ilspycmd FILE
+      The installed command checks the setup cache and the desktop Downloads folder, then downloads from Sony.
+      Use --repository DIRECTORY to read a checkout's catalog and write its assets there.
       A custom ilspycmd must be a trusted local ELF64 executable for this host architecture.
     export-filters PAYLOAD DESTINATION
                         Decode a local Sony HKI/BA filter bank
@@ -24,10 +26,11 @@ struct InzoneToolsCommand {
     disassemble START END [--input FILE]
                         Print an existing disassembly between hexadecimal RVAs
     setup               Initialize desktop-user configuration from an installed package
-      --assets-from DIRECTORY | --installer FILE [--force] | --download
+      --auto [--force] | --assets-from DIRECTORY | --installer FILE [--force] | --download
       --home DIRECTORY --resources DIRECTORY
       --assets-from requires prepared assets/ and analysis/payload/ directories.
-      --installer verifies a local INZONE Hub EXE; --force confirms an existing installation may be updated.
+      --auto finds a verified local installer or downloads the pinned release. --installer selects a specific EXE.
+      --force confirms an existing installation may be updated with --auto or --installer.
       --download obtains pinned assets and ilspycmd; requires 7-Zip and .NET 10.
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
@@ -72,6 +75,8 @@ struct InzoneToolsCommand {
         }
         let options = try ToolArguments(Array(arguments.dropFirst()))
         let repository = options.url("repository") ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let executable = URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
+        let packageResources = PackagedSetupOptions.resourceDirectory(executable: executable)
         let paths = InzonePaths(home: options.url("home") ?? InzonePaths().home)
         let payload = options.url("payload") ?? repository.appendingPathComponent("analysis/payload")
         let decompiled = options.url("decompiled") ?? repository.appendingPathComponent("analysis/decompiled")
@@ -80,11 +85,19 @@ struct InzoneToolsCommand {
         switch command {
         case "fetch":
             try options.validate(values: ["repository", "installer", "ilspycmd"], switches: ["offline", "download-only"])
-            try await AssetFetcher(options: AssetFetchOptions(
-                repository: repository, installer: options.url("installer"),
-                offline: options.switches.contains("offline"), downloadOnly: options.switches.contains("download-only"),
-                decompiler: options.url("ilspycmd")
-            )).run()
+            let checkout = FileManager.default.fileExists(atPath: repository.appendingPathComponent("Package.swift").path)
+                && FileManager.default.fileExists(atPath: repository.appendingPathComponent("evidence/installer.json").path)
+            let installer = options.url("installer")
+            let offline = options.switches.contains("offline")
+            let downloadOnly = options.switches.contains("download-only")
+            let decompiler = options.url("ilspycmd")
+            if options.values["repository"] != nil || (checkout && !FileManager.default.fileExists(atPath: packageResources.path)) {
+                try await AssetFetcher(options: AssetFetchOptions(repository: repository, installer: installer,
+                    offline: offline, downloadOnly: downloadOnly, decompiler: decompiler)).run()
+            } else {
+                let cache = try PackagedAssetCache(resources: packageResources, home: paths.home)
+                try await cache.fetch(installer: installer, offline: offline, downloadOnly: downloadOnly, decompiler: decompiler)
+            }
         case "export-filters":
             try options.validate(values: ["repository"], positionalCount: 2)
             try FilterBank.export(payload: ToolArguments.path(options.positional[0]),
@@ -124,13 +137,12 @@ struct InzoneToolsCommand {
             try options.validate(values: ["repository"])
             print(try Digests.sha256(file: repository.appendingPathComponent("configs/udev/70-inzone-h9-ii.rules")))
         case "setup":
-            try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["download", "force"])
-            let executable = URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
+            try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["auto", "download", "force"])
             try await PackagedSetup(options: PackagedSetupOptions(
-                resources: options.url("resources") ?? PackagedSetupOptions.resourceDirectory(executable: executable),
+                resources: options.url("resources") ?? packageResources,
                 binary: executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"),
                 home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download"),
-                installer: options.url("installer"), force: options.switches.contains("force")
+                installer: options.url("installer"), force: options.switches.contains("force"), automatic: options.switches.contains("auto")
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
@@ -297,7 +309,7 @@ struct ToolArguments {
                 guard values[key] == nil && !switches.contains(key) else {
                     throw InzoneError.message("Duplicate option: --\(key).")
                 }
-                if ["offline", "download-only", "download", "force"].contains(key), parts.count == 1 { switches.insert(key) }
+                if ["offline", "download-only", "download", "auto", "force"].contains(key), parts.count == 1 { switches.insert(key) }
                 else if parts.count == 2 { values[key] = String(parts[1]) }
                 else {
                     index += 1

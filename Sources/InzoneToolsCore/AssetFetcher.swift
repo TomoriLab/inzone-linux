@@ -15,14 +15,18 @@ public struct AssetFetchOptions: Sendable {
     public let offline: Bool
     public let downloadOnly: Bool
     public let decompiler: URL?
+    let catalog: URL
+    let userDownloads: URL?
 
     public init(repository: URL, installer: URL? = nil, offline: Bool = false,
-                downloadOnly: Bool = false, decompiler: URL? = nil) {
+                downloadOnly: Bool = false, decompiler: URL? = nil, catalog: URL? = nil, userDownloads: URL? = nil) {
         self.repository = repository.standardizedFileURL
         self.installer = installer
         self.offline = offline
         self.downloadOnly = downloadOnly
         self.decompiler = decompiler
+        self.catalog = catalog ?? repository.appendingPathComponent("evidence/installer.json")
+        self.userDownloads = userDownloads
     }
 }
 
@@ -50,39 +54,73 @@ public struct AssetFetcher: Sendable {
     }
 
     public func run() async throws {
-        let catalog = try InstallerCatalog.load(options.repository.appendingPathComponent("evidence/installer.json"))
-        let downloads = options.repository.appendingPathComponent("downloads")
-        let preferred: InstallerMetadata
-        if options.offline && options.installer == nil {
-            preferred = catalog.releases.first { release in
-                FileManager.default.fileExists(atPath: downloads.appendingPathComponent(release.url.lastPathComponent).path)
-            } ?? catalog.current
-        } else {
-            preferred = catalog.current
-        }
-        let installer = (options.installer ?? downloads.appendingPathComponent(preferred.url.lastPathComponent))
-            .standardizedFileURL.resolvingSymlinksInPath()
-        let metadata: InstallerMetadata
-        if FileManager.default.fileExists(atPath: installer.path) {
-            let candidates = options.installer == nil ? [preferred] : catalog.releases
-            metadata = try Self.verify(installer, matching: candidates)
-            print(Self.cachedInstallerMessage(installer))
-        } else {
-            guard options.installer == nil, !options.offline else {
-                throw InzoneError.message("Installer not found: \(installer.path)")
-            }
-            metadata = catalog.current
-            print(Self.downloadMessage(version: metadata.version))
-            try await Self.download(metadata.url, target: installer, expected: metadata.sha256,
-                                    size: metadata.size, configuration: configuration)
-            print("Installer SHA-256 verified.")
-        }
+        let catalog = try InstallerCatalog.load(options.catalog)
+        let (installer, metadata) = try await selectInstaller(from: catalog)
         guard !options.downloadOnly else { return }
         guard let sevenZip = executable("7zz") ?? executable("7z") else {
             throw InzoneError.message("Install 7-Zip (7zz or 7z) before extracting assets.")
         }
         let decompiler = try prepareDecompiler(options.decompiler ?? options.repository.appendingPathComponent("tools/ilspycmd"))
         try prepare(installer: installer, metadata: metadata, sevenZip: sevenZip, decompiler: decompiler)
+    }
+
+    private func selectInstaller(from catalog: InstallerCatalog) async throws -> (URL, InstallerMetadata) {
+        let downloads = options.repository.appendingPathComponent("downloads", isDirectory: true)
+        if let userDownloads = options.userDownloads, options.installer == nil {
+            let directories = [downloads, userDownloads]
+            if let (installer, metadata) = Self.discoverInstaller(in: directories, catalog: catalog) {
+                print("Using verified INZONE Hub " + TerminalOutput.escaped(metadata.version, preservingNewlines: false)
+                      + " from " + TerminalOutput.escaped(installer.path, preservingNewlines: false))
+                return (installer, metadata)
+            }
+            if options.offline {
+                throw InzoneError.message("No verified INZONE Hub installer was found in \(downloads.path) or \(userDownloads.path).")
+            }
+        } else {
+            let manager = FileManager.default
+            let preferred: InstallerMetadata
+            if options.offline && options.installer == nil {
+                preferred = catalog.releases.first { release in
+                    manager.fileExists(atPath: downloads.appendingPathComponent(release.url.lastPathComponent).path)
+                } ?? catalog.current
+            } else {
+                preferred = catalog.current
+            }
+            let file = (options.installer ?? downloads.appendingPathComponent(preferred.url.lastPathComponent))
+                .standardizedFileURL.resolvingSymlinksInPath()
+            if manager.fileExists(atPath: file.path) {
+                let metadata = try Self.verify(file, matching: options.installer == nil ? [preferred] : catalog.releases)
+                print(Self.cachedInstallerMessage(file))
+                return (file, metadata)
+            }
+            guard options.installer == nil, !options.offline else {
+                throw InzoneError.message("Installer not found: \(file.path)")
+            }
+        }
+        let metadata = catalog.current
+        let target = downloads.appendingPathComponent(metadata.url.lastPathComponent)
+        print(Self.downloadMessage(version: metadata.version))
+        try await Self.download(metadata.url, target: target, expected: metadata.sha256,
+                                size: metadata.size, configuration: configuration)
+        print("Installer SHA-256 verified.")
+        return (target, metadata)
+    }
+
+    private static func discoverInstaller(in directories: [URL], catalog: InstallerCatalog) -> (URL, InstallerMetadata)? {
+        let candidates = directories.flatMap { directory in
+            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                                       options: [.skipsHiddenFiles])) ?? []
+            return files.filter { $0.pathExtension.lowercased() == "exe" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { $0.resolvingSymlinksInPath() }
+        }
+        // Check releases in catalog order so a newer download wins over an older cached installer.
+        for release in catalog.releases {
+            for file in candidates where (try? verify(file, matching: [release])) != nil {
+                return (file, release)
+            }
+        }
+        return nil
     }
 
     static func cachedInstallerMessage(_ installer: URL) -> String {
@@ -607,7 +645,11 @@ struct InstallerCatalog: Decodable {
     }
 
     static func load(_ path: URL) throws -> Self {
-        try JSONDecoder().decode(Self.self, from: Data(contentsOf: path))
+        do {
+            return try JSONDecoder().decode(Self.self, from: Data(contentsOf: path))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            throw InzoneError.message("INZONE installer catalog not found at \(path.path). Install the package resources or pass --repository with a complete inzone-linux checkout to fetch.")
+        }
     }
 }
 

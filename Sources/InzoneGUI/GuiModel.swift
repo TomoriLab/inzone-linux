@@ -67,7 +67,10 @@ public final class GuiModel {
 
     public var setupStage: String = "idle"
     public var setupDetail: String = ""
+    public var systemRepairStage: String = "idle"
+    public var systemRepairDetail: String = ""
     private let setup = DesktopSetup()
+    private let systemRepair = DesktopSystemRepair()
     private let worker = DesktopWorker()
     private var connectionError = false
 
@@ -79,8 +82,28 @@ public final class GuiModel {
         if setupStage == "confirm" { setupStage = "idle" }
     }
 
+    public func checkSystemFiles() { startSystemRepair(request: false) }
+
+    public func repairSystemFiles() {
+        guard systemRepairStage == "required", setupStage != "running", !busy else { return }
+        startSystemRepair(request: true)
+    }
+
+    private func startSystemRepair(request: Bool) {
+        guard systemRepairStage != "checking", systemRepairStage != "running" else { return }
+        do {
+            if try systemRepair.start(request: request) {
+                systemRepairStage = request ? "running" : "checking"
+                if !request { systemRepairDetail = "" }
+            }
+        } catch {
+            systemRepairStage = "error"
+            systemRepairDetail = "The system repair helper could not start. Reinstall the inzone-linux package."
+        }
+    }
+
     public func startSetup(path: String, confirmed: Bool) {
-        guard setupStage != "running", !busy, !confirmed || setupStage == "confirm" else { return }
+        guard setupStage != "running", systemRepairStage != "running", !busy, !confirmed || setupStage == "confirm" else { return }
         setupDetail = ""
         do {
             try setup.start(path: path, confirmed: confirmed)
@@ -123,6 +146,10 @@ public final class GuiModel {
     }
 
     public func poll() {
+        if let result = systemRepair.result() {
+            systemRepairStage = result.stage
+            systemRepairDetail = result.detail
+        }
         if let result = setup.result() {
             setupDetail = result.detail
             setupStage = result.stage

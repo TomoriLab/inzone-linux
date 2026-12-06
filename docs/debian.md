@@ -69,14 +69,31 @@ enable services, or restart desktop audio.
 
 ### Prepare assets and start the GUI
 
-Run setup as the desktop user. In the GUI, **Set up headset** accepts a local
-INZONE Hub EXE and asks before updating an existing setup. The equivalent CLI
-command verifies the installer and exits with status 3 when confirmation is
-required. Rerun with `--force` to authorize replacement.
+Run setup as the desktop user. Choose **Set up headset → Set up** in the GUI
+or run the following command from any directory.
 
 ```sh
-inzone-tools setup --installer "/path/to/INZONEHub_Setup_1.0.21.0.exe"
+inzone-tools setup --auto
 ```
+
+Automatic setup looks in the setup cache and the configured Downloads folder,
+verifies supported installers by size and SHA-256, and downloads the pinned
+release from Sony if needed. To select a specific file, use
+`inzone-tools setup --installer "/path/to/INZONE Hub.exe"`. Both modes exit
+with status 3 when setup already exists. Choose **Force update** in the GUI
+or rerun the command with `--force` to confirm.
+
+If the packaged DSP plugin or udev rule is missing, damaged, or has unexpected
+permissions, **Repair system files…** appears in the setup dialog. The package
+recommends `pkexec` for this operation. The helper restores the affected files
+from the package and reloads udev after replacing its rule. Reinstall the
+package if its repair copies fail verification.
+
+To fetch just the installer before setup, run `inzone-tools fetch --download-only`.
+The packaged command reads the catalog under its installation prefix and
+stores downloaded files in `$XDG_CACHE_HOME/inzone-linux/setup/downloads/`
+(default `~/.cache/inzone-linux/setup/downloads/`). Use `fetch --repository
+DIRECTORY` for a source checkout.
 
 Choose one asset source per invocation.
 To reuse a prepared checkout:
@@ -96,8 +113,7 @@ inzone-tools setup --download
 ```
 
 This mode requires 7-Zip and the project's .NET/ILSpy extraction prerequisites.
-Setup downloads assets only when `--download` is explicit. Firmware support is
-read-only.
+Both `--auto` and `--download` may contact Sony. Firmware support is read-only.
 
 Setup uses the existing installer, preserves user state, and points automation
 at the package-managed executable. It does not write system files or restart

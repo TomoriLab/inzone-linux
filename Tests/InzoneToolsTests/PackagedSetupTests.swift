@@ -16,10 +16,11 @@ final class PackagedSetupTests: XCTestCase {
         try await body(home)
     }
 
-    private func setup(home: URL, assetsFrom: URL?, download: Bool = false, userID: uid_t? = nil) -> PackagedSetup {
+    private func setup(home: URL, assetsFrom: URL?, download: Bool = false, userID: uid_t? = nil,
+                       resources: URL? = nil) -> PackagedSetup {
         PackagedSetup(
             options: PackagedSetupOptions(
-                resources: repository, binary: URL(fileURLWithPath: "/usr/bin/printf"),
+                resources: resources ?? repository, binary: URL(fileURLWithPath: "/usr/bin/printf"),
                 home: home, assetsFrom: assetsFrom, download: download
             ),
             environment: [:], effectiveUserIDProvider: { userID ?? Glibc.geteuid() },
@@ -92,6 +93,23 @@ final class PackagedSetupTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    func testAutomaticSetupAsksBeforeFetchingForAnExistingInstallation() async throws {
+        try await fixture { home in
+            let config = InzonePaths(home: home).configDirectory
+            try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+            try Data().write(to: config.appendingPathComponent("balanced.conf"))
+            let operation = PackagedSetup(options: .init(resources: home, binary: home, home: home, automatic: true),
+                environment: [:], effectiveUserIDProvider: { Glibc.geteuid() }, runtimeHomeProvider: { home })
+            do {
+                try await operation.run()
+                XCTFail("Automatic setup did not ask before updating existing files.")
+            } catch {
+                XCTAssertTrue(error is SetupConfirmationRequired, error.localizedDescription)
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".cache").path))
         }
     }
 
@@ -193,9 +211,15 @@ final class PackagedSetupTests: XCTestCase {
     }
 
     func testMissingPreparedAssetsDoesNotModifyHome() async throws {
+        let resources = ProcessInfo.processInfo.environment["INZONE_TEST_ROOT_OWNED_RESOURCES"].map { URL(fileURLWithPath: $0) }
+        if let resources {
+            let attributes = try FileManager.default.attributesOfItem(atPath: resources.appendingPathComponent("configs/systemd").path)
+            XCTAssertEqual(attributes[.ownerAccountID] as? NSNumber, 0)
+            XCTAssertNotEqual(Glibc.geteuid(), 0)
+        }
         try await fixture { home in
             do {
-                try await setup(home: home, assetsFrom: home).run()
+                try await setup(home: home, assetsFrom: home, resources: resources).run()
                 XCTFail("Missing prepared assets were accepted")
             } catch {
                 XCTAssertTrue(error.localizedDescription.contains("Prepared assets are missing"), error.localizedDescription)

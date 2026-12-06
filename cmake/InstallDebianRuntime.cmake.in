@@ -3,7 +3,7 @@ if(staging_root STREQUAL "")
     message(FATAL_ERROR "Package installation requires DESTDIR; direct installation of bundled runtimes is disabled.")
 endif()
 file(MAKE_DIRECTORY "${staging_root}/usr/share/inzone-linux/setup/native")
-file(CREATE_LINK "../../../../lib/ladspa/inzone_dsp.so"
+file(CREATE_LINK "../../../../lib/inzone-linux/repair/inzone_dsp.so"
     "${staging_root}/usr/share/inzone-linux/setup/native/inzone_dsp.so" SYMBOLIC)
 set(runtime_arguments --staging-root "${staging_root}" --swift-runtime "@INZONE_SWIFT_RUNTIME_DIRECTORY@")
 if(NOT "@INZONE_BUNDLED_QT_PREFIX@" STREQUAL "")

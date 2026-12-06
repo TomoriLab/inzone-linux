@@ -13,6 +13,9 @@ TestCase {
         property string stateJSON: "{}"
         property string setupStage: "idle"
         property string setupDetail: ""
+        property string systemRepairStage: "idle"
+        property string systemRepairDetail: ""
+        function checkSystemFiles() {}
         property bool connected: true
         property bool busy: false
         property bool refreshing: false
