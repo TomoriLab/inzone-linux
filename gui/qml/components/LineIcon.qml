@@ -28,6 +28,22 @@ Canvas {
         } else if (kind === "headset") {
             context.moveTo(4, 13); context.lineTo(4, 11); context.arc(12, 11, 8, Math.PI, 0, false); context.lineTo(20, 17);
             context.roundedRect(3, 12, 5, 8, 2, 2); context.roundedRect(16, 12, 5, 8, 2, 2);
+        } else if (kind === "folder") {
+            context.moveTo(3, 7); context.lineTo(3, 5); context.lineTo(9, 5); context.lineTo(11, 8);
+            context.lineTo(21, 8); context.lineTo(21, 19); context.lineTo(3, 19); context.closePath();
+        } else if (kind === "file") {
+            context.moveTo(5, 3); context.lineTo(14, 3); context.lineTo(19, 8); context.lineTo(19, 21);
+            context.lineTo(5, 21); context.closePath(); context.moveTo(14, 3); context.lineTo(14, 8); context.lineTo(19, 8);
+        } else if (kind === "refresh") {
+            context.arc(12, 12, 8, -0.70, 4.85);
+            context.moveTo(13, 4); context.lineTo(17, 4); context.lineTo(16, 8);
+        } else if (kind === "appearance") {
+            context.arc(12, 12, 8.5, 0, Math.PI * 2);
+            context.stroke(); context.beginPath();
+            context.arc(12, 12, 8.5, -Math.PI / 2, Math.PI / 2);
+            context.closePath(); context.fillStyle = strokeColor; context.fill();
+        } else if (kind === "check") {
+            context.moveTo(4, 12); context.lineTo(9, 17); context.lineTo(20, 6);
         } else if (kind === "info") {
             context.arc(12, 12, 9, 0, Math.PI * 2);
             context.moveTo(12, 10.5); context.lineTo(12, 17);

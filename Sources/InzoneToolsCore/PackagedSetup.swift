@@ -2,19 +2,31 @@ import Foundation
 import Glibc
 import InzoneCore
 
+public struct SetupConfirmationRequired: LocalizedError {
+    public static let exitStatus: Int32 = 3
+    public var errorDescription: String? {
+        "INZONE setup already exists. Confirm the update before replacing installed audio assets and configuration."
+    }
+}
+
 public struct PackagedSetupOptions: Sendable {
     public let resources: URL
     public let binary: URL
     public let home: URL
     public let assetsFrom: URL?
+    public let installer: URL?
+    public let force: Bool
     public let download: Bool
 
-    public init(resources: URL, binary: URL, home: URL, assetsFrom: URL? = nil, download: Bool = false) {
+    public init(resources: URL, binary: URL, home: URL, assetsFrom: URL? = nil, download: Bool = false,
+                installer: URL? = nil, force: Bool = false) {
         self.resources = resources
         self.binary = binary
         self.home = home
         self.assetsFrom = assetsFrom
         self.download = download
+        self.installer = installer
+        self.force = force
     }
 
     public static func resourceDirectory(executable: URL) -> URL {
@@ -49,17 +61,35 @@ public struct PackagedSetup: Sendable {
         self.runtimeHomeProvider = runtimeHomeProvider
     }
 
+    static func requireUnconfiguredHome(_ paths: InzonePaths) throws {
+        // These outputs cover both current and legacy installs, including a partially removed asset bank.
+        let markers = [paths.assetsDirectory, paths.pluginURL, paths.activeProfile, paths.activeDSPProfile,
+                       paths.legacyDSPProfile, paths.filterChainConfiguration,
+                       paths.configDirectory.appendingPathComponent("balanced.conf"),
+                       paths.configDirectory.appendingPathComponent("original.conf"),
+                       paths.configDirectory.appendingPathComponent("profile-settings.json"), SoundProfileStore(paths: paths).fileURL,
+                       paths.shareDirectory.appendingPathComponent("decoder/inzonevirtualizer.dll")]
+        for marker in markers {
+            var entry = stat()
+            if Glibc.lstat(marker.path, &entry) == 0 { throw SetupConfirmationRequired() }
+            if errno != ENOENT && errno != ENOTDIR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+    }
+
     public func run() async throws {
         let effectiveUserID = effectiveUserIDProvider()
         guard effectiveUserID != 0 else {
             throw InzoneError.message("Package setup must run as the desktop user, without sudo.")
         }
-        guard (options.assetsFrom != nil) != options.download else {
-            throw InzoneError.message("Specify exactly one of --assets-from DIRECTORY or --download. Setup never downloads assets implicitly.")
+        guard [options.assetsFrom != nil, options.installer != nil, options.download].filter({ $0 }).count == 1,
+              !options.force || options.installer != nil else {
+            throw InzoneError.message("Specify exactly one of --assets-from DIRECTORY, --installer FILE, or --download. Use --force only with --installer.")
         }
         _ = try Installer.validatedHome(
             options.home, runtimeHome: runtimeHomeProvider(), effectiveUserID: effectiveUserID
         )
+        let requireFreshSetup = options.installer != nil && !options.force
+        if requireFreshSetup { try Self.requireUnconfiguredHome(InzonePaths(home: options.home)) }
         let manager = FileManager.default
         let resources = options.resources.standardizedFileURL.resolvingSymlinksInPath()
         let binary = options.binary.standardizedFileURL.resolvingSymlinksInPath()
@@ -72,6 +102,8 @@ public struct PackagedSetup: Sendable {
             }
         }
         let assetSource: URL
+        var cacheLock: FileLock?
+        defer { withExtendedLifetime(cacheLock) {} }
         if let supplied = options.assetsFrom {
             assetSource = supplied.standardizedFileURL.resolvingSymlinksInPath()
         } else {
@@ -80,13 +112,13 @@ public struct PackagedSetup: Sendable {
             }
             let cache = (configuredCache ?? options.home.appendingPathComponent(".cache", isDirectory: true))
                 .appendingPathComponent("inzone-linux/setup", isDirectory: true)
+            cacheLock = try FileLock(url: cache.appendingPathComponent("setup.lock"))
             let metadata = resources.appendingPathComponent("evidence/installer.json")
             _ = try InstallerCatalog.load(metadata)
             try AtomicFile.write(
                 Data(contentsOf: metadata), to: cache.appendingPathComponent("evidence/installer.json")
             )
-            // Network access occurs only for the explicit --download setup mode.
-            try await AssetFetcher(options: AssetFetchOptions(repository: cache)).run()
+            try await AssetFetcher(options: AssetFetchOptions(repository: cache, installer: options.installer)).run()
             assetSource = cache
         }
         let staged = manager.temporaryDirectory.appendingPathComponent("inzone-package-setup-\(UUID().uuidString)")
@@ -108,7 +140,7 @@ public struct PackagedSetup: Sendable {
             options: InstallOptions(
                 repository: staged, home: options.home, binary: binary,
                 payload: assetSource.appendingPathComponent("analysis/payload"),
-                expectedPluginSHA256: Digests.sha256(plugin), installExecutable: false
+                expectedPluginSHA256: Digests.sha256(plugin), installExecutable: false, requireFreshSetup: requireFreshSetup
             ),
             effectiveUserIDProvider: effectiveUserIDProvider, runtimeHomeProvider: runtimeHomeProvider
         ).run()

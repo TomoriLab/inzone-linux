@@ -66,6 +66,7 @@ void writeDiagnostics(QQuickWindow *window)
             {QStringLiteral("logicalDotsPerInch"), screen->logicalDotsPerInch()},
         });
     }
+    const auto *profileSelector = window->findChild<QObject *>(QStringLiteral("profileSelector"));
     const QJsonObject diagnostics{
         {QStringLiteral("version"), 1},
         {QStringLiteral("qtVersion"), QString::fromLatin1(qVersion())},
@@ -80,6 +81,7 @@ void writeDiagnostics(QQuickWindow *window)
         {QStringLiteral("organizationDomain"), QCoreApplication::organizationDomain()},
         {QStringLiteral("windowIconAvailable"), !QGuiApplication::windowIcon().isNull()},
         {QStringLiteral("renderingBackend"), renderingBackend(window)},
+        {QStringLiteral("availableProfileCount"), profileSelector ? profileSelector->property("count").toInt() : 0},
         {QStringLiteral("screenCount"), int(screens.size())},
         {QStringLiteral("screens"), screens},
         {QStringLiteral("window"), QJsonObject{

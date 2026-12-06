@@ -56,6 +56,55 @@ final class PackagedSetupTests: XCTestCase {
         }
     }
 
+    func testLocalInstallerRequiresConsentForAnExistingSetupBeforeExtraction() async throws {
+        try XCTSkipIf(Glibc.geteuid() == 0, "Package setup runs as the desktop user.")
+        try await fixture { home in
+            let paths = InzonePaths(home: home)
+            try FileManager.default.createDirectory(at: paths.assetsDirectory, withIntermediateDirectories: true)
+            let sentinel = paths.assetsDirectory.appendingPathComponent("fir-bank.bin")
+            try Data("existing bank".utf8).write(to: sentinel)
+            let fakeInstaller = home.appendingPathComponent("wrong.exe")
+            try Data("unsupported installer".utf8).write(to: fakeInstaller)
+            let resources = home.appendingPathComponent("resources")
+            for name in ["configs", "docs", "native", "evidence"] {
+                try FileManager.default.createDirectory(at: resources.appendingPathComponent(name), withIntermediateDirectories: true)
+            }
+            try Data().write(to: resources.appendingPathComponent("README.md"))
+            try Data().write(to: resources.appendingPathComponent("native/inzone_dsp.so"))
+            try FileManager.default.copyItem(at: repository.appendingPathComponent("evidence/installer.json"),
+                                             to: resources.appendingPathComponent("evidence/installer.json"))
+            for force in [false, true] {
+                let operation = PackagedSetup(
+                    options: PackagedSetupOptions(resources: resources, binary: URL(fileURLWithPath: "/usr/bin/printf"),
+                                                 home: home, installer: fakeInstaller, force: force),
+                    environment: [:], effectiveUserIDProvider: { Glibc.geteuid() }, runtimeHomeProvider: { home }
+                )
+                do {
+                    try await operation.run()
+                    XCTFail("An unsupported installer was accepted.")
+                } catch {
+                    XCTAssertEqual(error is SetupConfirmationRequired, !force, error.localizedDescription)
+                    XCTAssertEqual(try Data(contentsOf: sentinel), Data("existing bank".utf8))
+                    if force {
+                        XCTAssertTrue(error.localizedDescription.contains("Unexpected file size"), error.localizedDescription)
+                    } else {
+                        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".cache").path))
+                    }
+                }
+            }
+        }
+    }
+
+    func testLegacyConfigurationAlsoRequiresUpdateConsent() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let paths = InzonePaths(home: home)
+        XCTAssertNoThrow(try PackagedSetup.requireUnconfiguredHome(paths))
+        try FileManager.default.createDirectory(at: paths.activeProfile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: paths.activeProfile.path, withDestinationPath: "old-profile.conf")
+        XCTAssertThrowsError(try PackagedSetup.requireUnconfiguredHome(paths)) { XCTAssertTrue($0 is SetupConfirmationRequired) }
+    }
+
     func testSetupRejectsRootBeforeDownloadsOrUserChanges() async throws {
         try await fixture { home in
             do {

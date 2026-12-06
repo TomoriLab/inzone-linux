@@ -28,7 +28,7 @@ journalctl --user -u inzone-control.service
 
 ### Build and install from source
 
-The verified development configuration uses Swift 6.3.3 and Qt 6.11.2.
+The desktop has been tested with Swift 6.3.3 and Qt 6.11.2 and 6.12.0.
 
 | Requirement | Minimum or required component |
 | --- | --- |
@@ -53,7 +53,8 @@ make gui-install SWIFT=/path/to/swift/toolchain/usr/bin/swift
 The desktop uses CMake; the CLI, TUI, and service use Swift Package Manager.
 CMake fetches Qt Bridge `0.2.0-beta` at commit
 `407714006dd21107b70db6547ce75e43df0c8a75`. The pin keeps the build on a known
-revision of the preview API.
+revision of the preview API. On Qt 6.12 and later, the build adapts the pinned
+bridge to the separate signal and slot indices in Qt’s private meta-object builder.
 
 | Build variable | Default and purpose |
 | --- | --- |
@@ -61,8 +62,9 @@ revision of the preview API.
 | `GUI_CMAKE_FLAGS` | Additional CMake options, such as a Qt installation prefix |
 | `INSTALL_HOME` | Current desktop user's home; installation prefix is `INSTALL_HOME/.local` |
 
-The GUI installation does not install audio assets or the system DSP plugin.
-Install the main audio stack first. Source-built GUI executables dynamically link
+The GUI installation provides the setup utility, the profile command and the DSP
+plugin used by setup. Install the system audio stack and USB access rules as
+described in the repository README. Source-built GUI executables dynamically link
 Qt and the selected Swift toolchain's runtime; keep those libraries installed.
 The service statically links the Swift runtime and dynamically links the system
 sd-bus library.
@@ -71,11 +73,28 @@ sd-bus library.
 | --- | --- |
 | `bin/inzone-gui` | Swift Qt desktop executable |
 | `bin/inzone-service` | Swift D-Bus service |
+| `bin/inzone-tools`, `bin/inzone-profile` | User setup and profile commands |
+| `share/inzone-linux/setup/` | Configuration templates, installer hashes and DSP plugin |
 | `share/inzone-linux/gui/` | QML screens and components |
 | `share/applications/dev.zeroday0619.desktop` | Application menu entry |
 | `share/icons/hicolor/scalable/apps/dev.zeroday0619.svg` | Application icon |
 | `share/dbus-1/services/dev.zeroday0619.service` | D-Bus activation |
 | `share/systemd/user/inzone-control.service` | User service lifecycle |
+
+## Initialize from an INZONE Hub installer
+
+Open **Set up headset** in the navigation rail. Browse for Sony’s Windows
+installer, paste its absolute path, or drop the file on the path field. Select
+**Set up**. The helper verifies the installer against the supported versions
+and extracts the audio assets without launching the EXE. This works before
+the audio control service is available.
+
+Extraction requires 7-Zip and .NET 10. The first extraction can obtain the pinned
+ILSpy tool from NuGet. When setup detects existing INZONE assets or managed
+configuration, **Cancel** returns to the file selection and **Force update**
+refreshes those files while preserving saved sound profiles. The installer
+backs up replaced files under `~/.local/state/inzone-linux/backups/`. Apply a
+sound profile when ready to activate the configuration.
 
 ## Edit settings
 
@@ -122,13 +141,23 @@ declaration, so the list marks its license as unavailable.
 
 ### Presentation and accessibility
 
-The QML theme adapts Fluent 2 [color roles](https://fluent2.microsoft.design/color),
-[typography](https://fluent2.microsoft.design/typography), and
-[spacing](https://fluent2.microsoft.design/layout). Neutral surfaces group related
-settings, and blue identifies primary actions and selection. The interface
-provides light and dark themes, keyboard focus indicators, accessible control
-names, and scrollable pages. It uses the platform font without bundling a
-Microsoft font.
+The fixed toolbar and Appearance menu sample the application content beneath
+them. Acrylic softens that content with blur, tint and grain. The navigation
+rail, audio settings and dialogs use solid surfaces. The equalizer uses a
+stronger zero line and fills each band from zero towards its selected gain.
+[Microsoft Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic) · [Apple HIG materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+
+**Appearance** follows the system theme by default. Light, Dark and Reduce
+transparency apply to the current window. The software renderer uses solid
+surfaces. The platform high-contrast preference also selects solid surfaces
+and the system palette. Keyboard focus scrolls clear of the toolbar.
+
+The portable Qt shader bundle ships with the QML. After editing the fragment
+shader, regenerate it with Qt Shader Tools from the repository root.
+
+```sh
+qsb --qt6 --qsbversion 64 -o gui/qml/shaders/acrylic.frag.qsb gui/qml/shaders/acrylic.frag
+```
 
 ## Control architecture
 

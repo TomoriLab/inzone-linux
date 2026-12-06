@@ -8,41 +8,12 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_program(INZONE_DPKG dpkg REQUIRED)
 find_program(INZONE_DPKG_SHLIBDEPS dpkg-shlibdeps REQUIRED)
 find_program(INZONE_PATCHELF patchelf REQUIRED)
-find_program(INZONE_MAKE make REQUIRED)
 execute_process(COMMAND "${INZONE_DPKG}" --print-architecture
     OUTPUT_VARIABLE INZONE_DEBIAN_ARCHITECTURE OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
-set(INZONE_NATIVE_MAKE_ARGUMENTS "" CACHE STRING "Additional native DSP make arguments")
 set(INZONE_DEBIAN_RELEASE "1" CACHE STRING "Debian package revision")
 set(INZONE_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/packages" CACHE PATH "Debian package output directory")
 
-file(GLOB_RECURSE INZONE_COMMAND_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Sources/*.swift")
-set(INZONE_PROFILE_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-profile")
-set(INZONE_TOOLS_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-tools")
-add_custom_command(OUTPUT "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}"
-    COMMAND "${CMAKE_COMMAND}" -E env
-        --unset=CC --unset=CXX --unset=LD --unset=AR --unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS
-        "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_SOURCE_DIR}"
-        --scratch-path "${INZONE_SWIFTPM_SCRATCH_PATH}" --configuration release
-        --static-swift-stdlib --disable-automatic-resolution ${INZONE_SWIFTPM_FLAGS}
-    DEPENDS ${INZONE_COMMAND_SOURCES} "${CMAKE_SOURCE_DIR}/Package.swift" "${CMAKE_SOURCE_DIR}/Package.resolved"
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    COMMENT "Building the packaged CLI and setup utility" VERBATIM)
-add_custom_target(inzone-package-commands ALL DEPENDS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}")
-# SwiftPM uses one database per scratch directory and must not run two builds concurrently.
-add_dependencies(inzone-package-commands inzone-service)
-
-set(INZONE_DSP_BINARY "${CMAKE_BINARY_DIR}/native/inzone_dsp.so")
-file(GLOB INZONE_DSP_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Sources/InzoneDSP/*.swift")
-add_custom_target(inzone-package-dsp ALL
-    COMMAND "${INZONE_MAKE}" -B -C "${CMAKE_SOURCE_DIR}/native"
-        "OUTPUT=${INZONE_DSP_BINARY}" "DEBUG_OBJECT=${CMAKE_BINARY_DIR}/native/debug.o"
-        "SWIFTC=${CMAKE_Swift_COMPILER}" "MODULE_CACHE=${CMAKE_BINARY_DIR}/native-module-cache" ${INZONE_NATIVE_MAKE_ARGUMENTS}
-    BYPRODUCTS "${INZONE_DSP_BINARY}"
-    DEPENDS ${INZONE_DSP_SOURCES} "${CMAKE_SOURCE_DIR}/native/Makefile"
-    COMMENT "Building the packaged LADSPA plugin" VERBATIM)
-
-install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION bin)
 install(PROGRAMS "${INZONE_DSP_BINARY}" DESTINATION lib/ladspa)
 install(FILES configs/udev/70-inzone-h9-ii.rules DESTINATION lib/udev/rules.d)
 file(READ "${CMAKE_SOURCE_DIR}/configs/systemd/inzone-profile-auto.service" INZONE_AUTO_UNIT)
@@ -51,12 +22,6 @@ file(WRITE "${CMAKE_BINARY_DIR}/inzone-profile-auto.service" "${INZONE_AUTO_UNIT
 install(FILES "${CMAKE_BINARY_DIR}/inzone-profile-auto.service" configs/systemd/inzone-filter-chain.service
     DESTINATION lib/systemd/user)
 
-# User configuration and Sony assets are initialized explicitly by the desktop user.
-install(DIRECTORY configs/ DESTINATION share/inzone-linux/setup/configs
-    PATTERN "*.in" EXCLUDE)
-install(DIRECTORY docs/ DESTINATION share/inzone-linux/setup/docs)
-install(FILES README.md DESTINATION share/inzone-linux/setup)
-install(FILES evidence/installer.json DESTINATION share/inzone-linux/setup/evidence)
 install(FILES packaging/debian/copyright DESTINATION share/doc/inzone-linux)
 install(FILES packaging/debian/lintian-overrides DESTINATION share/lintian/overrides RENAME inzone-linux)
 install(FILES LICENSE DESTINATION share/doc/inzone-linux RENAME LICENSE.inzone-linux)

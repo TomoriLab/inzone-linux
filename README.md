@@ -135,12 +135,18 @@ GitHub-hosted validation.
 
 The desktop uses Swift, Qt Quick 6.10 or later, and the pinned
 [Qt Bridge for Swift](https://github.com/qt/qtbridge-swift) `0.2.0-beta` revision.
-Its QML theme adapts [Fluent 2](https://fluent2.microsoft.design/) color roles,
-spacing, typography, and focus indicators. The CLI and TUI remain available.
+The desktop uses Fluent 2 Acrylic for the scrolling toolbar and Appearance menu.
+Choose a system, light, or dark theme and adjust transparency in **Appearance**.
+[Fluent 2](https://fluent2.microsoft.design/)
 
 ![INZONE Control showing sound profiles and the ten-band equalizer in the dark theme](docs/images/inzone-control.png)
 
-*The running Qt desktop on native Wayland, with an INZONE H9 II connected.*
+*INZONE Control on native Wayland with a connected H9 II and the Music profile active.*
+
+Choose **Set up headset** to extract the required audio files from a local Sony
+INZONE Hub installer. If setup finds an existing installation, choose **Force
+update** to replace the managed files or **Cancel** to keep them. Setup keeps
+saved sound profiles. [Desktop setup](docs/gui.md#initialize-from-an-inzone-hub-installer)
 
 For a source installation, install the audio stack first, then build and install
 the desktop as the current desktop user:

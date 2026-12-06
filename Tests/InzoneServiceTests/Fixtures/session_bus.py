@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-service_binary, client_library = sys.argv[1:]
+service_binary, client_library = sys.argv[1:3]
 client = ctypes.CDLL(client_library)
 client.inzone_dbus_call.argtypes = [
     ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32,
@@ -69,6 +69,15 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         assert len(state["profiles"]) == 5
         assert len(state["device_fields"]) == 14
         assert "bass_boost" in state["presets"]
+        if len(sys.argv) > 3:
+            diagnostics = Path(directory, "gui.json")
+            subprocess.run(
+                [sys.argv[3], "--smoke-test", "--diagnostics", str(diagnostics)],
+                env=dict(environment, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
+                timeout=15, check=True,
+            )
+            displayed = json.loads(diagnostics.read_text())["availableProfileCount"]
+            assert displayed == len(state["profiles"]), f"The desktop displayed {displayed} profiles from the service."
         introspection = subprocess.check_output([
             "busctl", "--user", "--xml-interface", "introspect",
             "dev.zeroday0619", "/dev/zeroday0619",

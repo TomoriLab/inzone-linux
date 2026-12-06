@@ -15,10 +15,11 @@ public struct InstallOptions: Sendable {
     public let payload: URL?
     public let expectedPluginSHA256: String
     public let installExecutable: Bool
+    public let requireFreshSetup: Bool
 
     public init(
         repository: URL, home: URL, binary: URL, payload: URL? = nil,
-        expectedPluginSHA256: String, installExecutable: Bool = true
+        expectedPluginSHA256: String, installExecutable: Bool = true, requireFreshSetup: Bool = false
     ) {
         self.repository = repository
         self.home = home
@@ -26,6 +27,7 @@ public struct InstallOptions: Sendable {
         self.payload = payload
         self.expectedPluginSHA256 = expectedPluginSHA256
         self.installExecutable = installExecutable
+        self.requireFreshSetup = requireFreshSetup
     }
 }
 
@@ -141,6 +143,9 @@ public struct Installer {
         let dataExistedBeforeLock = manager.fileExists(atPath: data.path)
         let switchLock = try FileLock(url: data.appendingPathComponent("switch.lock"))
         defer { withExtendedLifetime(switchLock) {} }
+        if options.requireFreshSetup {
+            try PackagedSetup.requireUnconfiguredHome(paths)
+        }
         let activeExisted = manager.fileExists(atPath: paths.activeProfile.path)
         let existingActiveProfile = activeExisted ? try managedProfileIdentifier(in: paths.activeProfile) : "balanced"
         if let identifier = existingActiveProfile,

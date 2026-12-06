@@ -41,6 +41,28 @@ FetchContent_Declare(QtBridge
 )
 FetchContent_MakeAvailable(QtBridge)
 
+if(Qt6Core_VERSION VERSION_GREATER_EQUAL 6.12)
+    # Qt 6.12 separates signal and slot indices in its private meta-object builder.
+    find_package(Git REQUIRED)
+    get_target_property(bridge_cpp_directory QtBridgeCpp SOURCE_DIR)
+    set(bridge_builder "${bridge_cpp_directory}/swiftmetaobjectbuilder.cpp")
+    set(bridge_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/qtbridge-qt612-method-indices.patch")
+    set(patched_directory "${CMAKE_CURRENT_BINARY_DIR}/qtbridge-qt612")
+    set(patched_builder "${patched_directory}/swiftmetaobjectbuilder.cpp")
+    file(MAKE_DIRECTORY "${patched_directory}")
+    add_custom_command(OUTPUT "${patched_builder}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${bridge_builder}" "${patched_builder}"
+        COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+            "${GIT_EXECUTABLE}" apply --no-index "${bridge_patch}"
+        WORKING_DIRECTORY "${patched_directory}"
+        DEPENDS "${bridge_builder}" "${bridge_patch}"
+        VERBATIM)
+    add_custom_target(inzone-qtbridge-qt612 DEPENDS "${patched_builder}")
+    add_dependencies(QtBridgeCpp inzone-qtbridge-qt612)
+    set_source_files_properties("${bridge_builder}" TARGET_DIRECTORY QtBridgeCpp PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(QtBridgeCpp PRIVATE "${patched_builder}")
+endif()
+
 add_library(InzoneDBus STATIC Sources/CInzoneDBus/InzoneDBus.c)
 target_include_directories(InzoneDBus PUBLIC Sources/CInzoneDBus/include)
 target_link_libraries(InzoneDBus PUBLIC PkgConfig::SYSTEMD)
@@ -55,7 +77,7 @@ qt_add_resources(InzoneGuiRuntime inzone_icons
     FILES "${CMAKE_CURRENT_SOURCE_DIR}/gui/dev.zeroday0619.svg"
 )
 
-add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift)
+add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift)
 target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime)
 target_compile_options(inzone-gui PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 set_target_properties(inzone-gui PROPERTIES
@@ -71,32 +93,64 @@ add_custom_target(inzone-gui-resources ALL
 )
 add_dependencies(inzone-gui inzone-gui-resources)
 
-set(INZONE_SWIFTPM_SCRATCH_PATH "${CMAKE_BINARY_DIR}/swiftpm" CACHE PATH "SwiftPM build directory for the D-Bus service")
+set(INZONE_SWIFTPM_SCRATCH_PATH "${CMAKE_BINARY_DIR}/swiftpm" CACHE PATH "SwiftPM build directory for the desktop commands")
 set(INZONE_SERVICE_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-service")
 set(INZONE_SWIFTPM_FLAGS "" CACHE STRING "Additional SwiftPM build arguments")
 if(INZONE_DEBIAN_PACKAGE)
     list(APPEND INZONE_SWIFTPM_FLAGS -Xswiftc -use-ld=lld -Xlinker -z -Xlinker relro -Xlinker -z -Xlinker now)
     target_link_options(inzone-gui PRIVATE -use-ld=lld "SHELL:-Xlinker -z -Xlinker relro" "SHELL:-Xlinker -z -Xlinker now")
 endif()
-file(GLOB_RECURSE INZONE_SERVICE_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/InzoneCore/*.swift"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/InzoneService/*.swift"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/InzoneServiceCore/*.swift"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneDBus/*"
-)
-add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}"
+find_program(INZONE_MAKE make REQUIRED)
+set(INZONE_NATIVE_MAKE_ARGUMENTS "" CACHE STRING "Additional native DSP make arguments")
+set(INZONE_PROFILE_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-profile")
+set(INZONE_TOOLS_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-tools")
+file(GLOB_RECURSE INZONE_COMMAND_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Sources/*.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneDBus/*" "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CLADSPA/*")
+add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}"
     COMMAND "${CMAKE_COMMAND}" -E env
         --unset=CC --unset=CXX --unset=LD --unset=AR --unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS
-        "${INZONE_SWIFT_EXECUTABLE}" build
-        --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
-        --scratch-path "${INZONE_SWIFTPM_SCRATCH_PATH}"
-        --configuration release --product inzone-service --static-swift-stdlib --disable-automatic-resolution ${INZONE_SWIFTPM_FLAGS}
-    DEPENDS ${INZONE_SERVICE_SOURCES} Package.swift Package.resolved
+        "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
+        --scratch-path "${INZONE_SWIFTPM_SCRATCH_PATH}" --configuration release
+        --static-swift-stdlib --disable-automatic-resolution ${INZONE_SWIFTPM_FLAGS}
+    DEPENDS ${INZONE_COMMAND_SOURCES} Package.swift Package.resolved
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Building the Swift D-Bus service"
-    VERBATIM
-)
-add_custom_target(inzone-service ALL DEPENDS "${INZONE_SERVICE_BINARY}")
+    COMMENT "Building the CLI, D-Bus service and desktop setup utility" VERBATIM)
+add_custom_target(inzone-service ALL DEPENDS "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}")
+
+set(INZONE_DSP_BINARY "${CMAKE_BINARY_DIR}/native/inzone_dsp.so")
+file(GLOB INZONE_DSP_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Sources/InzoneDSP/*.swift")
+add_custom_command(OUTPUT "${INZONE_DSP_BINARY}"
+    COMMAND "${INZONE_MAKE}" -B -C "${CMAKE_SOURCE_DIR}/native"
+        "OUTPUT=${INZONE_DSP_BINARY}" "DEBUG_OBJECT=${CMAKE_BINARY_DIR}/native/debug.o"
+        "SWIFTC=${CMAKE_Swift_COMPILER}" "MODULE_CACHE=${CMAKE_BINARY_DIR}/native-module-cache" ${INZONE_NATIVE_MAKE_ARGUMENTS}
+    DEPENDS ${INZONE_DSP_SOURCES} native/Makefile native/debug.c native/exports.map
+        Sources/CLADSPA/include/header.h Sources/CLADSPA/module.modulemap
+    COMMENT "Building the LADSPA plugin for desktop setup" VERBATIM)
+add_custom_target(inzone-desktop-dsp DEPENDS "${INZONE_DSP_BINARY}")
+
+
+set(setup_resources "${CMAKE_INSTALL_DATADIR}/inzone-linux/setup")
+# Mirror the installed layout so the build-tree GUI can run the same setup command.
+set(build_setup "${CMAKE_CURRENT_BINARY_DIR}/share/inzone-linux/setup")
+add_custom_target(inzone-gui-setup
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/bin" "${build_setup}/native" "${build_setup}/evidence"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" "${CMAKE_BINARY_DIR}/bin/"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INZONE_DSP_BINARY}" "${build_setup}/native/"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/evidence/installer.json" "${build_setup}/evidence/"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/README.md" "${build_setup}/"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/configs" "${build_setup}/configs"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/docs" "${build_setup}/docs"
+    VERBATIM)
+add_dependencies(inzone-gui-setup inzone-service inzone-desktop-dsp)
+add_dependencies(inzone-gui inzone-gui-setup)
+install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs" PATTERN "*.in" EXCLUDE)
+install(DIRECTORY docs/ DESTINATION "${setup_resources}/docs")
+install(FILES README.md DESTINATION "${setup_resources}")
+install(FILES evidence/installer.json DESTINATION "${setup_resources}/evidence")
+if(NOT INZONE_DEBIAN_PACKAGE)
+    install(PROGRAMS "${INZONE_DSP_BINARY}" DESTINATION "${setup_resources}/native")
+endif()
 
 set(INZONE_SERVICE_EXECUTABLE "${CMAKE_INSTALL_FULL_BINDIR}/inzone-service")
 configure_file(configs/dbus/dev.zeroday0619.service.in
@@ -266,7 +320,7 @@ if(BUILD_TESTING)
     add_test(NAME inzone-dbus-integration
         COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/session_bus.py"
-            "${INZONE_SERVICE_BINARY}" "$<TARGET_FILE:InzoneDBusTestClient>")
+            "${INZONE_SERVICE_BINARY}" "$<TARGET_FILE:InzoneDBusTestClient>" "$<TARGET_FILE:inzone-gui>")
     set_tests_properties(inzone-dbus-integration PROPERTIES TIMEOUT 30)
 endif()
 

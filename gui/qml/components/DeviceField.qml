@@ -30,6 +30,7 @@ ColumnLayout {
         Text { textFormat: Text.PlainText; text: row.field.label; color: row.enabled ? row.app.theme.text : row.app.theme.disabledText; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         Text { textFormat: Text.PlainText; visible: row.continuous; text: row.available ? String(Math.round(valueSlider.value)) : "Unavailable"; color: row.app.theme.secondaryText; font.pixelSize: 13 }
         VerifiedSwitch {
+            theme: row.app.theme
             backend: row.app.backend
             objectName: "deviceToggle"
             visible: row.toggle
@@ -49,7 +50,8 @@ ColumnLayout {
             onActivated: row.app.invoke("SetDeviceField", row.field.name, "", row.values[currentIndex])
         }
     }
-    Slider {
+    AudioSlider {
+        theme: row.app.theme
         id: valueSlider
         objectName: "deviceSlider"
         visible: row.continuous

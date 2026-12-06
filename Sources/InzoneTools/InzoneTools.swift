@@ -24,9 +24,10 @@ struct InzoneToolsCommand {
     disassemble START END [--input FILE]
                         Print an existing disassembly between hexadecimal RVAs
     setup               Initialize desktop-user configuration from an installed package
-      --assets-from DIRECTORY | --download
+      --assets-from DIRECTORY | --installer FILE [--force] | --download
       --home DIRECTORY --resources DIRECTORY
       --assets-from requires prepared assets/ and analysis/payload/ directories.
+      --installer verifies a local INZONE Hub EXE; --force confirms an existing installation may be updated.
       --download obtains pinned assets and ilspycmd; requires 7-Zip and .NET 10.
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
@@ -51,6 +52,10 @@ struct InzoneToolsCommand {
 
     static func main() async {
         do { try await execute(Array(CommandLine.arguments.dropFirst())) }
+        catch let confirmation as SetupConfirmationRequired {
+            FileHandle.standardError.write(Data((confirmation.localizedDescription + "\n").utf8))
+            exit(SetupConfirmationRequired.exitStatus)
+        }
         catch {
             let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             let escapedMessage = TerminalOutput.escaped(message, preservingNewlines: false)
@@ -119,12 +124,13 @@ struct InzoneToolsCommand {
             try options.validate(values: ["repository"])
             print(try Digests.sha256(file: repository.appendingPathComponent("configs/udev/70-inzone-h9-ii.rules")))
         case "setup":
-            try options.validate(values: ["home", "resources", "assets-from"], switches: ["download"])
+            try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["download", "force"])
             let executable = URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
             try await PackagedSetup(options: PackagedSetupOptions(
                 resources: options.url("resources") ?? PackagedSetupOptions.resourceDirectory(executable: executable),
                 binary: executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"),
-                home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download")
+                home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download"),
+                installer: options.url("installer"), force: options.switches.contains("force")
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
@@ -291,7 +297,7 @@ struct ToolArguments {
                 guard values[key] == nil && !switches.contains(key) else {
                     throw InzoneError.message("Duplicate option: --\(key).")
                 }
-                if ["offline", "download-only"].contains(key), parts.count == 1 { switches.insert(key) }
+                if ["offline", "download-only", "download", "force"].contains(key), parts.count == 1 { switches.insert(key) }
                 else if parts.count == 2 { values[key] = String(parts[1]) }
                 else {
                     index += 1

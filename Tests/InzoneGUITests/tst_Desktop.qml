@@ -18,6 +18,18 @@ TestCase {
         property string errorMessage: ""
         property string notice: ""
         property var calls: []
+        property string setupStage: "idle"
+        property string setupDetail: ""
+        property var setupCalls: []
+        property bool existingSetup: false
+        function startSetup(path, confirmed) {
+            setupCalls = setupCalls.concat([{path: path, confirmed: confirmed}]);
+            setupStage = existingSetup && !confirmed ? "confirm" : "running";
+        }
+        function dismissSetupConfirmation() { setupStage = "idle"; }
+        function installerDirectory(path) {
+            return JSON.stringify({path: "/tmp", parent: "/", entries: [{name: "INZONE Hub.exe", path: "/tmp/INZONE Hub.exe", directory: false}]});
+        }
         function refresh() {}
         function poll() {}
         function dismissMessage() { errorMessage = ""; notice = ""; }
@@ -52,6 +64,9 @@ TestCase {
         mockBackend.errorMessage = "";
         mockBackend.notice = "";
         mockBackend.calls = [];
+        mockBackend.setupCalls = [];
+        mockBackend.setupStage = "idle";
+        mockBackend.existingSetup = false;
         mockBackend.stateJSON = JSON.stringify(fixture());
         desktop = desktopComponent.createObject(null);
         verify(desktop !== null);
@@ -114,6 +129,103 @@ TestCase {
         verify(dialog.width > 0 && dialog.height > 0);
         verify(dialog.x >= 0 && dialog.x + dialog.width <= desktop.width);
         verify(dialog.y >= 0 && dialog.y + dialog.height <= desktop.height);
+    }
+    function test_primaryActionTextFollowsThePalette() {
+        let button = control("applyProfileButton");
+        desktop.highContrast = false;
+        desktop.darkMode = false;
+        compare(button.foreground, "#ffffff");
+        desktop.darkMode = true;
+        compare(button.foreground, "#1a244e");
+    }
+    function test_appearanceChangesOnlyTheWindow() {
+        var appearance = control("appearanceButton");
+        var menu = control("appearanceMenu");
+        mouseClick(appearance);
+        tryCompare(menu, "opened", true);
+        mouseClick(control("darkAppearance"));
+        tryCompare(desktop, "darkMode", true);
+        tryCompare(menu, "visible", false);
+        mouseClick(appearance);
+        tryCompare(menu, "opened", true);
+        mouseClick(control("reduceTransparencyAction"));
+        tryCompare(desktop, "reduceTransparency", true);
+        compare(control("headerMaterial").effectEnabled, false);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_highContrastUsesAnOpaqueHeader() {
+        desktop.highContrast = true;
+        compare(control("headerMaterial").effectEnabled, false);
+        compare(desktop.theme.highContrast, true);
+    }
+    function test_batteryMeterUsesOnlyValidConnectedReadings() {
+        var meter = control("batteryMeter");
+        verify(!meter.visible);
+        var state = fixture();
+        state.device.battery = {percent: 0};
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(meter, "visible", true);
+        compare(meter.value, 0);
+        state.device.battery.percent = 76;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(meter, "value", 76);
+        state.device.connected = false;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(meter, "visible", false);
+    }
+    function test_setupRequiresConsentToUpdate() {
+        mockBackend.connected = false;
+        mockBackend.existingSetup = true;
+        mouseClick(control("setupButton"));
+        let dialog = control("setupDialog");
+        tryCompare(dialog, "opened", true);
+        control("installerPath").text = "/tmp/INZONE Hub.exe";
+        mouseClick(control("startSetupButton"));
+        let confirmation = control("confirmSetupDialog");
+        tryCompare(confirmation, "opened", true);
+        compare(mockBackend.setupCalls.length, 1);
+        compare(mockBackend.setupCalls[0].confirmed, false);
+        keyClick(Qt.Key_Escape);
+        tryCompare(confirmation, "visible", false);
+        compare(mockBackend.setupCalls.length, 1);
+        mouseClick(control("startSetupButton"));
+        tryCompare(confirmation, "opened", true);
+        mouseClick(control("forceSetupButton"));
+        compare(mockBackend.setupCalls.length, 3);
+        compare(mockBackend.setupCalls[2].confirmed, true);
+        compare(mockBackend.setupCalls[2].path, "/tmp/INZONE Hub.exe");
+        verify(!control("startSetupButton").enabled);
+    }
+    function test_setupFitsMinimumWindowWithALongError() {
+        desktop.showNormal();
+        desktop.width = 640;
+        desktop.height = 360;
+        mouseClick(control("setupButton"));
+        let dialog = control("setupDialog");
+        tryCompare(dialog, "opened", true);
+        mockBackend.setupStage = "error";
+        mockBackend.setupDetail = "Cannot open installer. ".repeat(100);
+        verify(waitForRendering(desktop.contentItem));
+        verifyDialogFitsWindow(dialog);
+        let button = control("startSetupButton");
+        let location = button.mapToItem(desktop.contentItem, 0, 0);
+        verify(location.y >= 0 && location.y + button.height <= desktop.height,
+               "Button at " + location.y + " in dialog " + dialog.y + "/" + dialog.height + " exceeds window height " + desktop.height);
+    }
+    function test_freshSetupUsesSelectedInstallerWithoutConfirmation() {
+        mouseClick(control("setupButton"));
+        tryCompare(control("setupDialog"), "opened", true);
+        mouseClick(control("browseInstallerButton"));
+        tryCompare(control("installerBrowser"), "opened", true);
+        tryCompare(control("installerFiles"), "activeFocus", true);
+        keyClick(Qt.Key_Return);
+        tryCompare(control("installerBrowser"), "visible", false);
+        compare(control("installerPath").text, "/tmp/INZONE Hub.exe");
+        mouseClick(control("startSetupButton"));
+        compare(mockBackend.setupStage, "running");
+        compare(mockBackend.setupCalls.length, 1);
+        verify(!mockBackend.setupCalls[0].confirmed);
+        verify(!control("confirmSetupDialog").visible);
     }
     function test_initialStateDoesNotMutate() {
         compare(desktop.selectedProfileId, "balanced");

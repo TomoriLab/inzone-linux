@@ -16,7 +16,7 @@ ColumnLayout {
             SectionHeading { theme: page.app.theme; title: "Automatic profile switching"; description: "Use a saved profile when a matching application is running."; Layout.fillWidth: true }
             SettingRow {
                 theme: page.app.theme; title: "Enable app profiles"; description: "Higher-priority rules take precedence when several apps are running."; Layout.fillWidth: true
-                VerifiedSwitch { backend: page.app.backend; reportedChecked: page.automation.enabled === true; enabled: page.app.canChange; Accessible.name: "Enable automatic app profiles"; onToggled: page.app.invoke("SetAutomationEnabled", "", "", checked ? 1 : 0) }
+                VerifiedSwitch { theme: page.app.theme; backend: page.app.backend; reportedChecked: page.automation.enabled === true; enabled: page.app.canChange; Accessible.name: "Enable automatic app profiles"; onToggled: page.app.invoke("SetAutomationEnabled", "", "", checked ? 1 : 0) }
             }
             Text { textFormat: Text.PlainText; text: page.app.state.automation_error || ""; visible: text.length > 0; color: page.app.theme.danger; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         }
