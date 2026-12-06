@@ -93,7 +93,8 @@ qt_add_resources(InzoneGuiRuntime inzone_icons
     FILES "${CMAKE_CURRENT_SOURCE_DIR}/gui/dev.zeroday0619.svg"
 )
 
-add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift)
+add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift
+    Sources/InzoneToolsCore/SetupDirectories.swift)
 target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime)
 target_compile_options(inzone-gui PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 set_target_properties(inzone-gui PROPERTIES
@@ -334,6 +335,9 @@ if(BUILD_TESTING)
         endforeach()
     endif()
 
+    add_test(NAME inzone-packaged-fetch
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneGUITests/packaged_fetch.py"
+            "${INZONE_TOOLS_BINARY}")
     add_test(NAME inzone-gui-installer-paths
         COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneGUITests/installer_paths.py" "$<TARGET_FILE:inzone-gui>")

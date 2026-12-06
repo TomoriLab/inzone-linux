@@ -95,6 +95,23 @@ final class PackagedSetupTests: XCTestCase {
         }
     }
 
+    func testAutomaticSetupAsksBeforeFetchingForAnExistingInstallation() async throws {
+        try await fixture { home in
+            let config = InzonePaths(home: home).configDirectory
+            try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+            try Data().write(to: config.appendingPathComponent("balanced.conf"))
+            let operation = PackagedSetup(options: .init(resources: home, binary: home, home: home, automatic: true),
+                environment: [:], effectiveUserIDProvider: { Glibc.geteuid() }, runtimeHomeProvider: { home })
+            do {
+                try await operation.run()
+                XCTFail("Automatic setup did not ask before updating existing files.")
+            } catch {
+                XCTAssertTrue(error is SetupConfirmationRequired, error.localizedDescription)
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".cache").path))
+        }
+    }
+
     func testLegacyConfigurationAlsoRequiresUpdateConsent() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }

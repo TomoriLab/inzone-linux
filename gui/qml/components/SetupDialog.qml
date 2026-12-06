@@ -41,16 +41,16 @@ Dialog {
             spacing: 10
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                text: "Choose the official INZONE Hub installer. Setup extracts the audio files and configures this user account."
+                text: "Setup looks for a verified INZONE Hub installer in Downloads and the setup cache. If none is found, it downloads the supported version from Sony."
             }
-            Label { text: "Installer (.exe)"; textFormat: Text.PlainText }
+            Label { text: "Installer (.exe, optional)"; textFormat: Text.PlainText }
             RowLayout {
                 Layout.fillWidth: true
                 TextField {
                     id: pathInput
                     objectName: "installerPath"
                     Layout.fillWidth: true; enabled: !dialog.running
-                    placeholderText: "Paste a file path or drop the installer here"
+                    placeholderText: "Find automatically, or drop an installer here"
                     selectByMouse: true; Accessible.name: "INZONE Hub installer path"
                     DropArea {
                         anchors.fill: parent
@@ -86,7 +86,7 @@ Dialog {
                     id: statusLabel
                     objectName: "setupStatus"
                     width: statusView.availableWidth; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                    text: dialog.running ? "Preparing audio assets…" : dialog.app.backend.setupDetail
+                    text: dialog.running ? "Finding the installer and preparing audio assets…" : dialog.app.backend.setupDetail
                     color: dialog.app.backend.setupStage === "error" ? dialog.app.theme.danger : dialog.app.theme.text
                     Accessible.role: Accessible.StatusBar
                 }
@@ -101,9 +101,9 @@ Dialog {
             ActionButton { theme: dialog.app.theme; text: "Close"; enabled: !dialog.running; onClicked: dialog.close() }
             ActionButton {
                 objectName: "startSetupButton"; theme: dialog.app.theme; primary: true; text: "Set up"
-                enabled: !dialog.running && !dialog.app.backend.busy && pathInput.text.trim().length > 0
+                enabled: !dialog.running && !dialog.app.backend.busy
                 onClicked: {
-                    dialog.pendingPath = pathInput.text;
+                    dialog.pendingPath = pathInput.text.trim().length ? pathInput.text : "";
                     dialog.app.backend.startSetup(dialog.pendingPath, false);
                 }
             }
@@ -126,7 +126,7 @@ Dialog {
             spacing: 16
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                text: "Setup found an existing installation. Replace its audio assets and refresh the managed configuration using the selected installer? Your saved sound profiles are kept."
+                text: "Setup found an existing installation. Replace its audio assets and refresh the managed configuration using the INZONE Hub installer? Your saved sound profiles are kept."
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight

@@ -17,14 +17,16 @@ public struct PackagedSetupOptions: Sendable {
     public let installer: URL?
     public let force: Bool
     public let download: Bool
+    public let automatic: Bool
 
     public init(resources: URL, binary: URL, home: URL, assetsFrom: URL? = nil, download: Bool = false,
-                installer: URL? = nil, force: Bool = false) {
+                installer: URL? = nil, force: Bool = false, automatic: Bool = false) {
         self.resources = resources
         self.binary = binary
         self.home = home
         self.assetsFrom = assetsFrom
         self.download = download
+        self.automatic = automatic
         self.installer = installer
         self.force = force
     }
@@ -81,14 +83,14 @@ public struct PackagedSetup: Sendable {
         guard effectiveUserID != 0 else {
             throw InzoneError.message("Package setup must run as the desktop user, without sudo.")
         }
-        guard [options.assetsFrom != nil, options.installer != nil, options.download].filter({ $0 }).count == 1,
-              !options.force || options.installer != nil else {
-            throw InzoneError.message("Specify exactly one of --assets-from DIRECTORY, --installer FILE, or --download. Use --force only with --installer.")
+        guard [options.assetsFrom != nil, options.installer != nil, options.download, options.automatic].filter({ $0 }).count == 1,
+              !options.force || options.installer != nil || options.automatic else {
+            throw InzoneError.message("Specify exactly one of --auto, --assets-from DIRECTORY, --installer FILE, or --download. Use --force with --auto or --installer.")
         }
         _ = try Installer.validatedHome(
             options.home, runtimeHome: runtimeHomeProvider(), effectiveUserID: effectiveUserID
         )
-        let requireFreshSetup = options.installer != nil && !options.force
+        let requireFreshSetup = (options.installer != nil || options.automatic) && !options.force
         if requireFreshSetup { try Self.requireUnconfiguredHome(InzonePaths(home: options.home)) }
         let manager = FileManager.default
         let resources = options.resources.standardizedFileURL.resolvingSymlinksInPath()
@@ -102,24 +104,15 @@ public struct PackagedSetup: Sendable {
             }
         }
         let assetSource: URL
-        var cacheLock: FileLock?
-        defer { withExtendedLifetime(cacheLock) {} }
+        var cache: PackagedAssetCache?
+        defer { withExtendedLifetime(cache) {} }
         if let supplied = options.assetsFrom {
             assetSource = supplied.standardizedFileURL.resolvingSymlinksInPath()
         } else {
-            let configuredCache = environment["XDG_CACHE_HOME"].flatMap { value -> URL? in
-                value.hasPrefix("/") ? URL(fileURLWithPath: value, isDirectory: true) : nil
-            }
-            let cache = (configuredCache ?? options.home.appendingPathComponent(".cache", isDirectory: true))
-                .appendingPathComponent("inzone-linux/setup", isDirectory: true)
-            cacheLock = try FileLock(url: cache.appendingPathComponent("setup.lock"))
-            let metadata = resources.appendingPathComponent("evidence/installer.json")
-            _ = try InstallerCatalog.load(metadata)
-            try AtomicFile.write(
-                Data(contentsOf: metadata), to: cache.appendingPathComponent("evidence/installer.json")
-            )
-            try await AssetFetcher(options: AssetFetchOptions(repository: cache, installer: options.installer)).run()
-            assetSource = cache
+            let workspace = try PackagedAssetCache(resources: resources, home: options.home, environment: environment)
+            cache = workspace
+            try await workspace.fetch(installer: options.installer, discover: options.automatic)
+            assetSource = workspace.directory
         }
         let staged = manager.temporaryDirectory.appendingPathComponent("inzone-package-setup-\(UUID().uuidString)")
         try manager.createDirectory(at: staged, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

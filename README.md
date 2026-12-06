@@ -145,9 +145,10 @@ and dark themes and a **Reduce transparency** option.
 
 *INZONE Control on KDE Wayland with a connected H9 II and the Music profile active.*
 
-Choose **Set up headset** to extract the required audio files from a local Sony
-INZONE Hub installer. If setup finds an existing installation, choose **Force
-update** to replace the managed files or **Cancel** to keep them. Setup keeps
+Choose **Set up headset → Set up** to find a verified INZONE Hub EXE in the
+setup cache or Downloads. If no supported installer is available locally, setup
+downloads it from Sony. You can also choose a file. An existing installation
+prompts for **Force update** or **Cancel** before setup starts. Setup keeps
 saved sound profiles. [Desktop setup](docs/gui.md#initialize-from-an-inzone-hub-installer)
 
 For a source installation, install the audio stack first, then build and install

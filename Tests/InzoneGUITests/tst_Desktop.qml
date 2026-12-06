@@ -209,6 +209,27 @@ TestCase {
         mockBackend.stateJSON = JSON.stringify(state);
         tryCompare(meter, "visible", false);
     }
+    function test_automaticSetupWithAnEmptyPathRequiresConsentToUpdate() {
+        mockBackend.connected = false;
+        mockBackend.existingSetup = true;
+        mouseClick(control("setupButton"));
+        tryCompare(control("setupDialog"), "opened", true);
+        compare(control("installerPath").text, "");
+        verify(control("startSetupButton").enabled, "Automatic setup must be available before a file is selected.");
+        mouseClick(control("startSetupButton"));
+        tryCompare(control("confirmSetupDialog"), "opened", true);
+        keyClick(Qt.Key_Escape);
+        tryCompare(control("confirmSetupDialog"), "visible", false);
+        compare(mockBackend.setupCalls.length, 1);
+        mouseClick(control("startSetupButton"));
+        tryCompare(control("confirmSetupDialog"), "opened", true);
+        mouseClick(control("forceSetupButton"));
+        compare(mockBackend.setupCalls.length, 3);
+        compare(mockBackend.setupCalls[0].path, "");
+        verify(!mockBackend.setupCalls[0].confirmed);
+        compare(mockBackend.setupCalls[2].path, "");
+        verify(mockBackend.setupCalls[2].confirmed);
+    }
     function test_setupRequiresConsentToUpdate() {
         mockBackend.connected = false;
         mockBackend.existingSetup = true;

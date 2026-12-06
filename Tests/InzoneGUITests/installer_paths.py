@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="inzone-installer-paths-") as temporary:
     helper = directory / "inzone-tools"
     helper.write_text("""#!/bin/sh
 printf '%s\\n' "$@" >> "$INZONE_TEST_SETUP_CALLS"
-[ "$4" = --force ] || exit 3
+case " $* " in *" --force "*) exit 0 ;; *) exit 3 ;; esac
 """)
     helper.chmod(0o755)
     template = """import QtQuick
@@ -54,10 +54,11 @@ Window {
         }
     }
 }"""
-    (directory / "Main.qml").write_text(template.replace("TEST_DIRECTORY", json.dumps(str(directory)))
-                                       .replace("TEST_INSTALLER", json.dumps(link.as_uri())))
     environment = dict(os.environ, HOME=temporary, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                        INZONE_TEST_SETUP_CALLS=str(calls))
-    subprocess.run([str(gui)], env=environment, timeout=10, check=True)
-    expected = ["setup", "--installer", str(installer)]
-    assert calls.read_text().splitlines() == expected + expected + ["--force"]
+    for selection, expected in [(link.as_uri(), ["setup", "--installer", str(installer)]), ("", ["setup", "--auto"])]:
+        calls.unlink(missing_ok=True)
+        (directory / "Main.qml").write_text(template.replace("TEST_DIRECTORY", json.dumps(str(directory)))
+                                           .replace("TEST_INSTALLER", json.dumps(selection)))
+        subprocess.run([str(gui)], env=environment, timeout=10, check=True)
+        assert calls.read_text().splitlines() == expected + expected + ["--force"]
