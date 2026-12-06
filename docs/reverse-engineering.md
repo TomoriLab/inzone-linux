@@ -1,6 +1,6 @@
-# Sony INZONE Hub 1.0.19.0 & H9 II Reverse Engineering Technical Specification
+# Sony INZONE Hub & H9 II Reverse Engineering Technical Specification
 
-This document presents a technical analysis of Sony official utility, **INZONE Hub 1.0.19.0**, and the **INZONE H9 II (MDR-G900N / Model Code YY2987)** wireless gaming headset, detailing the audio DSP algorithms and USB HID control protocol reverse-engineered to implement the native Linux (PipeWire / WirePlumber / Swift LADSPA) driver stack.
+This document describes the audio DSP and USB HID protocol used by the **INZONE H9 II (WH-G910N, model code YY2987)** and their implementation on Linux. Hub 1.0.19.0 is the baseline for the protocol and DSP analysis below.
 
 ---
 
@@ -12,6 +12,23 @@ hashes. The native virtualizer, both HKI files, H9 II BA filter and
 `control.yaml` are byte-identical across the two releases. The exported EQ
 tables and presets differ only in the recorded managed DLL hash. The
 [installer manifest](../evidence/installer.json) lists both sets of pins.
+
+### Changes through 1.0.21.0
+
+| Hub release | Change found in the Windows software | Linux behavior |
+|---|---|---|
+| 1.0.20.0 | The headset tab selects the FNATIC logo when the left unit reports color ID 12. | The CLI, D-Bus service, terminal and desktop can report the H9 II FNATIC Edition by name. [Sony release notes](https://www.sony-asia.com/electronics/support/software/00279252) |
+| 1.0.21.0 | The monitor control code queues MCCS commands when applying display settings. The H9 II edition check is identical to 1.0.20.0. | The headset uses the same HID controls and audio assets. [Sony release notes](https://www.sony.com/electronics/support/software/00279252) |
+
+To reproduce the edition check, compare `HeadsetDeviceTab.RefleshStatusContents`
+and `HeadsetParam.ModelInfo.SetParam` in the installers' managed assemblies.
+The 1.0.20.0 `inzonehub.dll` has SHA-256
+`506f19b48f67128b8edbba449d819990160e11a3073b53d3f6591a7d93d9b76f`.
+In the 32-byte Event 2 payload, offset 0 identifies the H9 II (5) and offset
+30 holds the left unit's color. The common model color at offset 4 and the
+right unit's color at offset 31 do not select the edition. Short H9 II reports
+provide the base product name. Public status includes only the product name from
+this report.
 
 - **Official Support Page**: [Sony MDR-G600/G900N Software Support](https://support.sony.jp/electronics/support/headphones-gaming-headphones/mdr-g600/software/00384248)
 - **Original 1.0.19.0 installer URL (retired)**: `https://info.update.sony.net/HP002/APID001WN00/contents/0011/INZONEHub_Setup_1.0.19.0.exe`

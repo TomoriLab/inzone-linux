@@ -134,6 +134,7 @@ final class AssetExportTests: XCTestCase {
         XCTAssertTrue(names.contains(AssetExport.equalizerSourceType))
         XCTAssertTrue(names.contains(AssetExport.presetSourceType))
         XCTAssertTrue(names.contains("PCWidget.Communication.AudioDeviceEnumerator"))
+        XCTAssertTrue(names.contains("PCWidget.Communication.HeadsetDeviceTab"))
         XCTAssertTrue(names.contains("PCWidget.Communication.HrtfFileExtensions"))
         XCTAssertTrue(names.contains("PCWidget.ViewModel.HeadsetParam"))
         XCTAssertTrue(names.contains("PCWidget.ViewModel.HciCommunication"))

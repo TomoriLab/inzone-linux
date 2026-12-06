@@ -20,6 +20,7 @@ public enum AssetExport {
     public static let managedSourceTargets: [ManagedSourceTarget] = [
         .init(typeName: "PCWidget.Communication.AudioControl", featureArea: "audio-routing"),
         .init(typeName: "PCWidget.Communication.AudioDeviceEnumerator", featureArea: "device-identification"),
+        .init(typeName: "PCWidget.Communication.HeadsetDeviceTab", featureArea: "device-identification"),
         .init(typeName: "PCWidget.Communication.HeadsetModels", featureArea: "device-identification"),
         .init(typeName: "PCWidget.Communication.HrtfFileExtensions", featureArea: "spatial-audio"),
         .init(typeName: "PCWidget.Communication.HrtfFileNames", featureArea: "spatial-audio"),

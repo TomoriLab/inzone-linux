@@ -2,7 +2,8 @@
 
 This document records the implemented scope, verification status, and explicit
 boundaries of the PipeWire, WirePlumber, and Swift LADSPA implementation compared
-with Sony's **INZONE Hub 1.0.19.0** behavior analyzed by this project.
+with Sony's INZONE Hub. The [release comparison](reverse-engineering.md#changes-through-10210)
+covers changes to the H9 II since the 1.0.19.0 baseline.
 
 ---
 
@@ -32,6 +33,7 @@ Direct hardware control over the INZONE H9 II wireless transceiver (VID `054C`, 
 
 | Control Item | CLI Identifier | Status | Range & Values | Description |
 |---|---|:---:|---|---|
+| **Headset edition** | `device_name` in `--device-status` | GET/notification | INZONE H9 II or INZONE H9 II FNATIC Edition | Reads the Event 2 model report. The terminal and desktop show the edition when connected. |
 | **Noise Control (ANC)** | `anc` | Supported | `0`: Off, `1`: Noise Canceling (NC), `2`: Ambient Sound | Directly updates headset hardware register |
 | **Ambient Sound Level** | `ambient_level` | Supported | `1` to `20` (20 steps) | Controls microphone passthrough level while Ambient mode is active |
 | **Voice Focus Mode** | `voice_focus` | Supported | `0`: Off, `1`: On | Passes human vocal frequencies while suppressing ambient noise; changed while Ambient mode is active |

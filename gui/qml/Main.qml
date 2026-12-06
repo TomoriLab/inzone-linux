@@ -279,7 +279,13 @@ ApplicationWindow {
                             ColumnLayout {
                                 spacing: 5
                                 Layout.fillWidth: true
-                                Text { textFormat: Text.PlainText; text: "INZONE H9 II"; color: theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                                Text {
+                                    objectName: "headsetName"
+                                    textFormat: Text.PlainText
+                                    text: device.connected && device.device_name ? device.device_name : "INZONE H9 II"
+                                    color: theme.text; font.pixelSize: 16; font.weight: Font.DemiBold
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                }
                                 Text { textFormat: Text.PlainText; text: window.state.device_error ? "Headset status unavailable" : device.connected ? "Connected via USB transceiver" : "Headset disconnected"; color: theme.secondaryText; font.pixelSize: 12; Layout.fillWidth: true }
                             }
                             ColumnLayout {

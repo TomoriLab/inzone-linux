@@ -397,6 +397,10 @@ and 36. Hub 1.0.19.0 changes only the Event 33 volume value for this model and
 exposes the generic Event 36 SET button only for INZONE Buds. `--device-status`
 therefore reports both mute states without offering unsupported hardware SETs.
 
+`--device-status` reports the connected H9 II by name in `device_name`.
+The FNATIC Edition appears as `INZONE H9 II FNATIC Edition` in the CLI,
+terminal and desktop when the headset reports its edition.
+
 `--device-status` sends read-only GET requests, including Event 3 for the
 firmware versions installed on the headset and transceiver. It does not query a
 release service or compare those values with a latest version. Event 160 and

@@ -1334,7 +1334,7 @@ struct TerminalRoot: View {
         GeometryReader { geometry in
             VStack(alignment: .leading, spacing: 0) {
                 if geometry.columns < 72 || geometry.rows < 24 {
-                    Text("INZONE H9 II").bold()
+                    Text(headsetName).bold()
                     Text("Please resize terminal to at least 72 columns × 24 rows.")
                     Text("Q / Esc: Quit")
                     TerminalAction(title: "Quit", width: 8) { model.requestTermination { terminate() } }
@@ -1391,17 +1391,19 @@ struct TerminalRoot: View {
         }
     }
 
+    private var headsetName: String { model.deviceStatus.deviceName ?? "INZONE H9 II" }
+
     private var screenTitle: String {
         switch model.screen {
-        case .profiles: "INZONE H9 II / " + (touchOptimized && model.showsProfileControls
+        case .profiles: headsetName + " / " + (touchOptimized && model.showsProfileControls
             ? (model.showsSystemControls ? "Device & apps" : "Controls") : "Profiles")
         case .profileManager: "Sound Profile Collection"
         case .equalizer: "10-band EQ / " + model.title
         case .presets: "Sony EQ Presets / " + model.title
-        case .device: "INZONE H9 II / Device Settings"
+        case .device: headsetName + " / Device Settings"
         case .automation: "Auto Profiles / " + (model.automationActive ? "Running" : "Stopped")
         case .automationProfilePicker: "Choose Automation Profile"
-        case .prompt: "INZONE H9 II / Input"
+        case .prompt: headsetName + " / Input"
         }
     }
 

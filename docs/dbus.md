@@ -82,7 +82,7 @@ previous state and display the diagnostic.
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `presets` | Object mapping Sony preset identifiers to display names |
-| `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state |
+| `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
 | `host_levels` | Available host volume and mute values |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |

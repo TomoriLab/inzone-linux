@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SwiftTUI
 import InzoneCore
@@ -11,6 +12,22 @@ struct TerminalTests {
 
     private func press(_ model: TerminalModel, key: KeyEquivalent) {
         _ = model.handle(KeyPress(key: key, characters: ""), terminate: {})
+    }
+
+    @Test func headsetTitleFollowsTheConnectedEdition() throws {
+        let model = TerminalModel()
+        model.screen = .device
+        let edition = "INZONE H9 II FNATIC Edition"
+        model.applyPreviewDeviceSnapshot(["connected": true, "device_name": edition])
+        #expect(touchScreen(model).contains(edition + " / Device Settings"))
+
+        let modelReport = try InzoneDevice.decodeNotification(event: 2, payload: Data([5, 0, 0, 0, 0, 0]))
+        model.applyPreviewDeviceNotification(modelReport)
+        #expect(touchScreen(model).contains("INZONE H9 II / Device Settings"))
+
+        model.applyPreviewDeviceSnapshot(["connected": true, "device_name": edition])
+        model.applyPreviewDeviceNotification(try InzoneDevice.decodeNotification(event: 1, payload: Data([0])))
+        #expect(touchScreen(model).contains("INZONE H9 II / Device Settings"))
     }
 
     @Test func initialScreenRendersWithoutDeviceAccess() {
