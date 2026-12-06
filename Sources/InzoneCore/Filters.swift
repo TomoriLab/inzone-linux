@@ -184,7 +184,7 @@ public struct FilterDecoder: Sendable {
     public init(dll: URL) throws {
         let library = try Data(contentsOf: dll)
         guard FilterBinary.hex(FilterCrypto.sha256(library)) == Self.dllSHA256 else {
-            throw InzoneError.message("Unsupported DLL: offsets are pinned to INZONE Hub 1.0.19.0")
+            throw InzoneError.message("Unsupported DLL: expected inzonevirtualizer.dll with SHA-256 \(Self.dllSHA256)")
         }
         let binary = FilterBinary(library)
         let portableExecutable = Int(try binary.unsigned32(60))

@@ -81,7 +81,7 @@ public struct PackagedSetup: Sendable {
             let cache = (configuredCache ?? options.home.appendingPathComponent(".cache", isDirectory: true))
                 .appendingPathComponent("inzone-linux/setup", isDirectory: true)
             let metadata = resources.appendingPathComponent("evidence/installer.json")
-            _ = try InstallerMetadata.load(metadata)
+            _ = try InstallerCatalog.load(metadata)
             try AtomicFile.write(
                 Data(contentsOf: metadata), to: cache.appendingPathComponent("evidence/installer.json")
             )

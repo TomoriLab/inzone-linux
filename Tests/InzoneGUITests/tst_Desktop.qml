@@ -123,6 +123,17 @@ TestCase {
         wait(30);
         compare(mockBackend.calls.length, 0);
     }
+    function test_headsetSummaryFollowsTheConnectedEdition() {
+        var state = fixture();
+        var title = control("headsetName");
+        compare(title.text, "INZONE H9 II");
+        state.device.device_name = "INZONE H9 II FNATIC Edition";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(title, "text", state.device.device_name);
+        state.device.connected = false;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(title, "text", "INZONE H9 II");
+    }
     function test_aboutNavigationRemainsAvailableWithoutService() {
         var state = fixture();
         state.device.connected = false;

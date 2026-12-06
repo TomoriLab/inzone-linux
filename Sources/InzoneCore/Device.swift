@@ -512,6 +512,8 @@ public final class InzoneDevice: @unchecked Sendable {
         switch eventName {
         case "connection" where !payload.isEmpty:
             values["connected"] = payload[0] == 1 ? 1 : 0
+        case "model":
+            status["device_name"] = headsetName(from: payload)
         case "battery" where payload.count >= 2:
             values["battery_state"] = Int(payload[0])
             values["battery_percent"] = Int(payload[1])
@@ -544,6 +546,13 @@ public final class InzoneDevice: @unchecked Sendable {
             break
         }
         return (values, status)
+    }
+
+    private static func headsetName(from model: [UInt8]) -> String? {
+        guard model.count >= 6, model[0] == 5 else { return nil }
+        // Hub identifies the edition by the left unit's color in the extended model report.
+        if model.count >= 32, model[30] == 12 { return "INZONE H9 II FNATIC Edition" }
+        return "INZONE H9 II"
     }
 
     private static func versionString(_ value: UInt32) -> String {
@@ -639,6 +648,9 @@ public final class InzoneDevice: @unchecked Sendable {
             if let payload = data[field.eventName], payload.count > field.index { values[field.name] = Int(payload[field.index]) }
         }
         var result: [String: Any] = ["connected": true, "fields": values]
+        if let model = data["model"], let name = headsetName(from: model) {
+            result["device_name"] = name
+        }
         if let battery = data["battery"], battery.count >= 2 {
             let states = [0: "discharging", 1: "charging", 2: "error"]
             result["battery"] = ["percent": battery[1] <= 100 ? Int(battery[1]) as Any : NSNull(),
@@ -682,7 +694,6 @@ public final class InzoneDevice: @unchecked Sendable {
                 "connection_value": Int(bluetooth[1]),
             ]
         }
-        // Model and serial bytes are excluded from the public status representation.
         return result
     }
 

@@ -75,6 +75,36 @@ final class DeviceTests: XCTestCase {
         XCTAssertFalse(InzoneDevice.fields.contains { $0.name.contains("firmware") })
     }
 
+    func testModelReportIdentifiesHeadsetEditionInStatusAndNotifications() throws {
+        let standard = "INZONE H9 II"
+        let fnatic = "INZONE H9 II FNATIC Edition"
+        var fnaticReport = [UInt8](repeating: 0, count: 32)
+        fnaticReport[0] = 5
+        fnaticReport[30] = 12
+        var otherColors = fnaticReport
+        otherColors[30] = 0
+        otherColors[4] = 12
+        otherColors[31] = 12
+        var otherModel = fnaticReport
+        otherModel[0] = 4
+
+        let cases: [([UInt8], String?)] = [
+            (fnaticReport, fnatic), (otherColors, standard),
+            (Array(fnaticReport.prefix(6)), standard), (Array(fnaticReport.prefix(31)), standard),
+            (otherModel, nil),
+        ]
+        for (payload, expected) in cases {
+            let snapshot = InzoneDevice.describe(["model": payload])
+            XCTAssertEqual(snapshot["device_name"] as? String, expected)
+            XCTAssertNil(snapshot["model"])
+            XCTAssertNil(snapshot["raw"])
+            let notification = try InzoneDevice.decodeNotification(event: 2, payload: Data(payload))
+            XCTAssertEqual(notification.status, expected.map { ["device_name": $0] } ?? [:])
+            XCTAssertTrue(notification.values.isEmpty)
+        }
+        XCTAssertNil(InzoneDevice.describe(["model": [5]])["device_name"])
+    }
+
     func testStatusExcludesIdentifyingBytesAndDecodesFields() {
         let snapshot = InzoneDevice.describe([
             "connection": [1], "model": [5, 3, 0x12, 0x34, 0, 0], "battery": [0, 13],

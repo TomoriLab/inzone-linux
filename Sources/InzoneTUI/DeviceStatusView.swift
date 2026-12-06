@@ -4,6 +4,7 @@ import InzoneCore
 struct TerminalDeviceStatus: Sendable {
     enum Connection: Sendable { case reading, connected, disconnected, unavailable }
     var connection = Connection.reading
+    var deviceName: String?
     var batteryPercent: Int?
     var powerState = "unknown"
     var headsetFirmware: String?
@@ -24,6 +25,7 @@ struct TerminalDeviceStatus: Sendable {
             connection = .unavailable
         }
         guard connection == .connected else { return }
+        deviceName = snapshot["device_name"] as? String
         if let battery = snapshot["battery"] as? [String: Any] {
             if let percent = battery["percent"] as? Int, (0...100).contains(percent) { batteryPercent = percent }
             powerState = battery["state"] as? String ?? "unknown"
@@ -55,6 +57,7 @@ struct TerminalDeviceStatus: Sendable {
         if let connected = notification.values["connected"] {
             connection = connected == 1 ? .connected : .disconnected
             if connected != 1 {
+                deviceName = nil
                 batteryPercent = nil
                 powerState = "unknown"
                 headsetFirmware = nil
@@ -68,6 +71,7 @@ struct TerminalDeviceStatus: Sendable {
                 return
             }
         }
+        if notification.eventName == "model" { deviceName = notification.status["device_name"] }
         if let percent = notification.values["battery_percent"] {
             batteryPercent = Self.validPercent(percent)
         }
