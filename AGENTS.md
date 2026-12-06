@@ -10,9 +10,11 @@ or pull request.
 
 If the triggering author is different or cannot be verified, stop before
 running project commands, posting a response, or making changes. Keep
-automatic reviews disabled. Any workflow that invokes Codex must check the
-authenticated sender's numeric ID before starting the Codex job and must
-also verify the requesting user on a rerun.
+automatic reviews disabled. Use the ChatGPT Codex integration for issue
+and review requests. Do not spend API credits on this integration.
+Any workflow that invokes Codex must check the authenticated sender's
+numeric ID before starting the Codex job and verify the requesting user
+on a rerun.
 
 ## Execution environment
 
