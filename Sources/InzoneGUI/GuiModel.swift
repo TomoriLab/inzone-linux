@@ -65,10 +65,31 @@ public final class GuiModel {
     public var errorMessage: String = ""
     public var notice: String = ""
 
+    public var setupStage: String = "idle"
+    public var setupDetail: String = ""
+    private let setup = DesktopSetup()
     private let worker = DesktopWorker()
     private var connectionError = false
 
     public init() {}
+
+    public func installerDirectory(path: String) -> String { DesktopSetup.directory(path) }
+
+    public func dismissSetupConfirmation() {
+        if setupStage == "confirm" { setupStage = "idle" }
+    }
+
+    public func startSetup(path: String, confirmed: Bool) {
+        guard setupStage != "running", !busy, !confirmed || setupStage == "confirm" else { return }
+        setupDetail = ""
+        do {
+            try setup.start(path: path, confirmed: confirmed)
+            setupStage = "running"
+        } catch {
+            setupStage = "error"
+            setupDetail = error.localizedDescription
+        }
+    }
 
     public func refresh() {
         guard !busy, !refreshing else { return }
@@ -102,6 +123,11 @@ public final class GuiModel {
     }
 
     public func poll() {
+        if let result = setup.result() {
+            setupDetail = result.detail
+            setupStage = result.stage
+            if result.stage == "done" { refresh() }
+        }
         // Qt owns the Linux main loop, so QML invokes this method on the UI thread.
         guard let reply = worker.takeReply() else { return }
         defer {

@@ -8,8 +8,8 @@ ComboBox {
     leftPadding: 12
     rightPadding: 32
     background: Rectangle {
-        radius: 4
-        color: control.enabled ? control.down ? theme.pressed : control.hovered ? theme.hover : theme.surface : theme.disabledSurface
+        radius: 7
+        color: control.enabled ? control.down ? theme.pressed : control.hovered ? theme.hover : theme.control : theme.disabledSurface
         border.color: control.visualFocus ? theme.focus : theme.controlBorder
         border.width: control.visualFocus ? 2 : 1
     }

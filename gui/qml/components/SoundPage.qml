@@ -44,7 +44,7 @@ ColumnLayout {
         Layout.fillWidth: true
         contentItem: ColumnLayout {
             spacing: 20
-            SectionHeading { theme: page.app.theme; title: "Sound profile"; description: "Switch listening settings while your applications keep playing."; Layout.fillWidth: true }
+            SectionHeading { theme: page.app.theme; title: "Sound profile"; Layout.fillWidth: true }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
@@ -83,8 +83,8 @@ ColumnLayout {
             spacing: 20
             RowLayout {
                 Layout.fillWidth: true
-                SectionHeading { theme: page.app.theme; title: "Equalizer"; description: "Ten bands. Fine-tune the details."; Layout.fillWidth: true }
-                VerifiedSwitch { backend: page.app.backend; text: "Enabled"; reportedChecked: page.app.options.eq_enable === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Enable equalizer"; onToggled: page.app.changeOption("eq_enable", checked) }
+                SectionHeading { theme: page.app.theme; title: "Equalizer"; Layout.fillWidth: true }
+                VerifiedSwitch { theme: page.app.theme; backend: page.app.backend; text: "Enabled"; reportedChecked: page.app.options.eq_enable === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Enable equalizer"; onToggled: page.app.changeOption("eq_enable", checked) }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -100,44 +100,65 @@ ColumnLayout {
                 ActionButton { theme: page.app.theme; text: "Use Sony preset"; enabled: page.app.canChange && page.app.selectedProfile !== null && presetPicker.currentIndex >= 0; onClicked: { page.presetSubmitting = true; page.app.invoke("ApplyPreset", page.app.selectedProfileId, page.presetIds[presetPicker.currentIndex], 0); } }
             }
             Rectangle {
+                id: chart
                 Layout.fillWidth: true
-                implicitHeight: 216
-                radius: 6
-                color: page.app.theme.background
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 4
-                    ColumnLayout {
-                        Layout.preferredWidth: 28
-                        Layout.fillHeight: true
-                        Text { textFormat: Text.PlainText; text: "+12"; color: page.app.theme.secondaryText; font.pixelSize: 10; Layout.topMargin: 30 }
-                        Item { Layout.fillHeight: true }
-                        Text { textFormat: Text.PlainText; text: "0"; color: page.app.theme.secondaryText; font.pixelSize: 10 }
-                        Item { Layout.fillHeight: true }
-                        Text { textFormat: Text.PlainText; text: "−12"; color: page.app.theme.secondaryText; font.pixelSize: 10; Layout.bottomMargin: 28 }
+                implicitHeight: 188
+                radius: 9
+                color: page.app.theme.chart
+                border.color: page.app.theme.border
+                readonly property int bandMargin: 28
+                readonly property int plotMargin: bandMargin + 10
+                Item {
+                    anchors { fill: parent; topMargin: chart.plotMargin; bottomMargin: chart.plotMargin; leftMargin: 8; rightMargin: 12 }
+                    Repeater {
+                        model: [12, 6, 0, -6, -12]
+                        delegate: Item {
+                            required property int index
+                            required property int modelData
+                            width: parent.width
+                            y: index * parent.height / 4
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 25; horizontalAlignment: Text.AlignRight
+                                text: modelData > 0 ? "+" + modelData : String(modelData)
+                                textFormat: Text.PlainText; color: page.app.theme.secondaryText; font.pixelSize: 10
+                            }
+                            Rectangle {
+                                x: 32; width: parent.width - x; height: 1
+                                color: modelData === 0 ? page.app.theme.controlBorder : page.app.theme.border
+                            }
+                        }
                     }
+                }
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 40; rightMargin: 12 }
+                    spacing: 0
                     Repeater {
                         model: page.frequencies
-                        delegate: ColumnLayout {
+                        delegate: Item {
                             required property int index
                             required property string modelData
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            spacing: 6
-                            Text { textFormat: Text.PlainText; text: (page.equalizerDraft[index] > 0 ? "+" : "") + page.equalizerDraft[index]; color: page.app.theme.accentText; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                            Slider {
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.fillHeight: true
+                            Text {
+                                anchors.top: parent.top; anchors.topMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
+                                text: (page.equalizerDraft[index] > 0 ? "+" : "") + page.equalizerDraft[index]
+                                textFormat: Text.PlainText; color: page.app.theme.accentText; font.pixelSize: 12; font.weight: Font.DemiBold
+                            }
+                            AudioSlider {
                                 objectName: "equalizerBand" + index
-                                orientation: Qt.Vertical
-                                Layout.fillHeight: true
-                                Layout.alignment: Qt.AlignHCenter
-                                from: -12; to: 12; stepSize: 1
+                                theme: page.app.theme; orientation: Qt.Vertical
+                                anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; topMargin: chart.bandMargin; bottomMargin: chart.bandMargin }
+                                width: Math.min(36, parent.width)
+                                from: -12; to: 12; fillOrigin: 0; stepSize: 1
                                 value: page.equalizerDraft[index]
                                 enabled: page.app.canChange && page.app.selectedProfile !== null
                                 Accessible.name: modelData + " Hz equalizer gain in decibels"
                                 onMoved: page.changeBand(index, value)
                             }
-                            Text { textFormat: Text.PlainText; text: modelData; color: page.app.theme.secondaryText; font.pixelSize: 11; Layout.alignment: Qt.AlignHCenter }
+                            Text {
+                                anchors.bottom: parent.bottom; anchors.bottomMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData; textFormat: Text.PlainText; color: page.app.theme.secondaryText; font.pixelSize: 11
+                            }
                         }
                     }
                 }
@@ -166,7 +187,7 @@ ColumnLayout {
             }
             SettingRow {
                 theme: page.app.theme; title: "Automatic output level"; description: "Keep playback loudness more consistent."; Layout.fillWidth: true
-                VerifiedSwitch { backend: page.app.backend; reportedChecked: page.app.options.output_alc === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Automatic output level"; onToggled: page.app.changeOption("output_alc", checked) }
+                VerifiedSwitch { theme: page.app.theme; backend: page.app.backend; reportedChecked: page.app.options.output_alc === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Automatic output level"; onToggled: page.app.changeOption("output_alc", checked) }
             }
             SettingRow {
                 theme: page.app.theme; title: "Sound mode"; Layout.fillWidth: true
@@ -175,7 +196,7 @@ ColumnLayout {
             }
             SettingRow {
                 theme: page.app.theme; title: "Base equalization"; description: "Apply the profile’s underlying frequency response."; Layout.fillWidth: true
-                VerifiedSwitch { backend: page.app.backend; reportedChecked: page.app.options.base_eq === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Base equalization"; onToggled: page.app.changeOption("base_eq", checked) }
+                VerifiedSwitch { theme: page.app.theme; backend: page.app.backend; reportedChecked: page.app.options.base_eq === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Base equalization"; onToggled: page.app.changeOption("base_eq", checked) }
             }
             SettingRow {
                 theme: page.app.theme; title: "Spatial audio response"; description: "Personalized requires a previously imported HRTF."; Layout.fillWidth: true

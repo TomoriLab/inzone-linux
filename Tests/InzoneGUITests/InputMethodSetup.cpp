@@ -1,3 +1,4 @@
+#include "WindowBlur.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
@@ -51,6 +52,8 @@ class InputMethodSetup : public QObject
     Q_OBJECT
 
 public slots:
+    void applicationAvailable() { registerWindowBlur(); }
+
     void qmlEngineAvailable(QQmlEngine *engine)
     {
         QCoreApplication::setApplicationVersion(QStringLiteral(INZONE_APPLICATION_VERSION));

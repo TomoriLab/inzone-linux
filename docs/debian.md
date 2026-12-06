@@ -69,7 +69,16 @@ enable services, or restart desktop audio.
 
 ### Prepare assets and start the GUI
 
-Run setup as the desktop user without `sudo`. Choose exactly one asset source.
+Run setup as the desktop user. In the GUI, **Set up headset** accepts a local
+INZONE Hub EXE and asks before updating an existing setup. The equivalent CLI
+command verifies the installer and exits with status 3 when confirmation is
+required. Rerun with `--force` to authorize replacement.
+
+```sh
+inzone-tools setup --installer "/path/to/INZONEHub_Setup_1.0.21.0.exe"
+```
+
+Choose one asset source per invocation.
 To reuse a prepared checkout:
 
 ```sh

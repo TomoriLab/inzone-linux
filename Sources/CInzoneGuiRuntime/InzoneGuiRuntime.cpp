@@ -1,4 +1,5 @@
 #include "InzoneGuiRuntime.h"
+#include "WindowBlur.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -66,6 +67,7 @@ void writeDiagnostics(QQuickWindow *window)
             {QStringLiteral("logicalDotsPerInch"), screen->logicalDotsPerInch()},
         });
     }
+    const auto *profileSelector = window->findChild<QObject *>(QStringLiteral("profileSelector"));
     const QJsonObject diagnostics{
         {QStringLiteral("version"), 1},
         {QStringLiteral("qtVersion"), QString::fromLatin1(qVersion())},
@@ -80,6 +82,7 @@ void writeDiagnostics(QQuickWindow *window)
         {QStringLiteral("organizationDomain"), QCoreApplication::organizationDomain()},
         {QStringLiteral("windowIconAvailable"), !QGuiApplication::windowIcon().isNull()},
         {QStringLiteral("renderingBackend"), renderingBackend(window)},
+        {QStringLiteral("availableProfileCount"), profileSelector ? profileSelector->property("count").toInt() : 0},
         {QStringLiteral("screenCount"), int(screens.size())},
         {QStringLiteral("screens"), screens},
         {QStringLiteral("window"), QJsonObject{
@@ -146,6 +149,7 @@ extern "C" void inzone_gui_configure(bool smoke_test, const char *screenshot_pat
                                      const char *diagnostics_path, bool platform_argument)
 {
     initializeResources();
+    registerWindowBlur();
     // A private Qt SDK must load matching QML and platform plugins instead of the desktop's Qt version.
     const QDir executableDirectory(QFileInfo(QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath()).absolutePath());
     const QString privateQt = executableDirectory.filePath(QStringLiteral("../lib/inzone-linux/qt"));

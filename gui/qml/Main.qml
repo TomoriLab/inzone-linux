@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Inzone.Desktop 1.0
 import "components"
 
 ApplicationWindow {
@@ -14,9 +15,16 @@ ApplicationWindow {
     visible: true
     title: "INZONE — Headset control"
     font.pixelSize: 14
-    color: theme.background
+    color: desktopTransparency ? "transparent" : theme.background
 
-    property bool darkMode: Qt.styleHints.colorScheme === Qt.Dark
+    property string appearanceMode: "system"
+    property bool darkMode: appearanceMode === "system" ? Qt.styleHints.colorScheme === Qt.Dark : appearanceMode === "dark"
+    property bool highContrast: Qt.styleHints.accessibility.contrastPreference === Qt.HighContrast
+    property bool reduceTransparency: false
+    readonly property bool desktopTransparency: Qt.platform.pluginName.startsWith("wayland")
+        && navigation.GraphicsInfo.shaderType === GraphicsInfo.RhiShader && !highContrast && !reduceTransparency
+    WindowBlur { enabled: window.desktopTransparency }
+
     readonly property bool compactNavigation: width < 900
     readonly property int pageMargin: width < 900 ? 16 : 32
     readonly property real usableDialogHeight: Qt.inputMethod.visible && Qt.inputMethod.keyboardRectangle.height > 0
@@ -32,46 +40,25 @@ ApplicationWindow {
     readonly property var device: state.device || {}
     readonly property var deviceFields: device.fields || {}
     readonly property var hostLevels: state.host_levels || {}
-    readonly property bool canChange: backend.connected && !backend.busy
+    readonly property bool canChange: backend.connected && !backend.busy && backend.setupStage !== "running"
     readonly property bool canChangeDevice: canChange && device.connected === true
     readonly property var pages: [
-        {title: "Sound", subtitle: "Shape the way you listen.", icon: "sound"},
-        {title: "Microphone", subtitle: "Make every conversation clear.", icon: "microphone"},
-        {title: "Headset", subtitle: "Set up your INZONE H9 II.", icon: "headset"},
-        {title: "App profiles", subtitle: "The right sound for each application.", icon: "apps"},
-        {title: "About", subtitle: "Application and developer information.", icon: "info"}
+        {title: "Sound", icon: "sound"},
+        {title: "Microphone", icon: "microphone"},
+        {title: "Headset", icon: "headset"},
+        {title: "App profiles", icon: "apps"},
+        {title: "About", icon: "info"}
     ]
-    property QtObject theme: QtObject {
-        readonly property color background: darkMode ? "#202020" : "#f5f5f5"
-        readonly property color sidebar: darkMode ? "#262626" : "#f0f0f0"
-        readonly property color surface: darkMode ? "#2c2c2c" : "#ffffff"
-        readonly property color text: darkMode ? "#f5f5f5" : "#242424"
-        readonly property color secondaryText: darkMode ? "#c2c2c2" : "#616161"
-        readonly property color disabledText: darkMode ? "#999999" : "#8a8a8a"
-        readonly property color border: darkMode ? "#414141" : "#e0e0e0"
-        readonly property color controlBorder: darkMode ? "#666666" : "#b3b3b3"
-        readonly property color hover: darkMode ? "#383838" : "#ebebeb"
-        readonly property color pressed: darkMode ? "#424242" : "#e0e0e0"
-        readonly property color disabledSurface: darkMode ? "#303030" : "#f0f0f0"
-        readonly property color accent: "#0f6cbd"
-        readonly property color accentHover: "#115ea3"
-        readonly property color accentPressed: "#0c3b5e"
-        readonly property color accentText: darkMode ? "#77b7f7" : "#0f6cbd"
-        readonly property color accentSurface: darkMode ? "#193a53" : "#e8f2fc"
-        readonly property color focus: darkMode ? "#ffffff" : "#242424"
-        readonly property color danger: darkMode ? "#ffb3b3" : "#a4262c"
-        readonly property color errorSurface: darkMode ? "#442626" : "#fdf3f4"
-        readonly property color success: darkMode ? "#9fd89f" : "#107c10"
-    }
+    readonly property ControlTheme theme: ControlTheme { dark: window.darkMode; highContrast: window.highContrast }
     palette.window: theme.background
     palette.windowText: theme.text
     palette.base: theme.surface
     palette.alternateBase: theme.sidebar
     palette.text: theme.text
-    palette.button: theme.surface
+    palette.button: theme.control
     palette.buttonText: theme.text
     palette.highlight: theme.accent
-    palette.highlightedText: "#ffffff"
+    palette.highlightedText: theme.accentForeground
     palette.mid: theme.controlBorder
     palette.light: theme.border
     palette.dark: theme.border
@@ -126,7 +113,7 @@ ApplicationWindow {
             availableHeight = Math.max(0, Math.min(availableHeight, keyboard.y - viewportPosition.y));
         }
         var target = viewport.contentY;
-        if (position.y < 8) target += position.y - 8;
+        if (position.y < toolbar.height + 8) target += position.y - toolbar.height - 8;
         else if (position.y + focused.height > availableHeight - 8) {
             target += position.y + focused.height - availableHeight + 8;
         }
@@ -159,9 +146,11 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
         Rectangle {
-            Layout.preferredWidth: window.compactNavigation ? 72 : 220
+            id: navigation
+            objectName: "navigationRail"
+            Layout.preferredWidth: window.compactNavigation ? 72 : 216
             Layout.fillHeight: true
-            color: theme.sidebar
+            color: window.desktopTransparency ? theme.navigationGlass : theme.sidebar
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.border }
             ColumnLayout {
                 anchors.fill: parent
@@ -169,13 +158,15 @@ ApplicationWindow {
                 spacing: 8
                 RowLayout {
                     Layout.topMargin: window.compactNavigation ? 0 : 16
-                    Layout.bottomMargin: window.compactNavigation ? 0 : 32
-                    Layout.leftMargin: 12
-                    spacing: 12
-                    LineIcon { kind: "headset"; strokeColor: theme.accentText; Layout.preferredWidth: 28; Layout.preferredHeight: 28 }
+                    Layout.bottomMargin: window.compactNavigation ? 2 : 22
+                    Layout.leftMargin: window.compactNavigation ? 10 : 8
+                    spacing: 10
+                    Rectangle {
+                        implicitWidth: 36; implicitHeight: 36; radius: 10; color: theme.accent
+                        LineIcon { anchors.centerIn: parent; width: 24; height: 24; kind: "headset"; strokeColor: theme.accentForeground }
+                    }
                     Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: "INZONE"; color: theme.text; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: 1.5 }
                 }
-                Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: "INZONE CONTROL"; color: theme.secondaryText; font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 1.2; Layout.leftMargin: 12; Layout.bottomMargin: 8 }
                 Repeater {
                     model: window.pages
                     delegate: Button {
@@ -192,123 +183,144 @@ ApplicationWindow {
                         onClicked: window.currentPage = index
                         contentItem: RowLayout {
                             spacing: 12
-                            LineIcon { kind: modelData.icon; strokeColor: parent.parent.checked ? theme.accentText : theme.secondaryText; Layout.leftMargin: 12 }
+                            LineIcon { kind: modelData.icon; strokeColor: parent.parent.checked ? theme.accentText : theme.secondaryText; Layout.leftMargin: 9 }
                             Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: modelData.title; color: theme.text; font.pixelSize: 14; font.weight: window.currentPage === index ? Font.DemiBold : Font.Normal; Layout.fillWidth: true }
                         }
                         background: Rectangle {
-                            radius: 6
-                            color: parent.checked ? theme.surface : parent.hovered ? theme.hover : "transparent"
+                            radius: 8
+                            color: parent.checked ? theme.accentSurface : parent.hovered ? theme.hover : "transparent"
                             border.width: parent.visualFocus ? 2 : 0
                             border.color: theme.focus
-                            Rectangle { visible: window.currentPage === index; width: 3; height: 20; radius: 2; color: theme.accentText; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { visible: window.currentPage === index; width: 3; height: 18; radius: 2; color: theme.accentText; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
                         }
                     }
                 }
                 Item { Layout.fillHeight: true }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.border; Layout.bottomMargin: 12 }
+                ActionButton {
+                    objectName: "setupButton"; theme: window.theme; text: "Set up headset"; iconKind: "folder"
+                    iconOnly: window.compactNavigation; subtle: true; Layout.fillWidth: true
+                    onClicked: setupDialog.open()
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.border }
                 RowLayout {
-                    Layout.leftMargin: 12
+                    Layout.leftMargin: window.compactNavigation ? 23 : 12
+                    Layout.bottomMargin: 8
                     spacing: 8
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: backend.connected ? theme.success : theme.disabledText }
-                    Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: backend.connected ? "Service connected" : "Service unavailable"; color: theme.secondaryText; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: backend.connected ? "Service connected" : "Service unavailable"; color: window.desktopTransparency ? theme.glassSecondaryText : theme.secondaryText; font.pixelSize: 12 }
                 }
-                Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: "Linux headset control"; color: theme.secondaryText; font.pixelSize: 11; Layout.leftMargin: 12; Layout.topMargin: 4; Layout.bottomMargin: 12 }
             }
         }
-        ColumnLayout {
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
-            RowLayout {
-                objectName: "headerRow"
-                Layout.fillWidth: true
-                Layout.margins: window.pageMargin
-                Layout.bottomMargin: 24
-                ColumnLayout {
-                    objectName: "headerTitle"
+            Rectangle {
+                objectName: "workspaceBackground"
+                anchors.fill: parent
+                color: window.desktopTransparency ? theme.workspaceGlass : theme.background
+            }
+            Item {
+                id: workspaceScene
+                anchors.fill: parent
+                ScrollView {
+                    id: contentScroll
+                    objectName: "contentScroll"
+                    anchors.fill: parent
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ColumnLayout {
+                        width: contentScroll.availableWidth - window.pageMargin * 2
+                        x: window.pageMargin
+                        spacing: 16
+                        Item { Layout.preferredHeight: toolbar.height }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: connectionLabel.implicitHeight + 32
+                            objectName: "connectionWarning"
+                            visible: !backend.connected && !window.showingAbout
+                            radius: 6; color: theme.errorSurface; border.color: theme.border
+                            Text { textFormat: Text.PlainText; id: connectionLabel; anchors.fill: parent; anchors.margins: 16; text: "The INZONE service is unavailable. Start the user service, then select Refresh."; color: theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: messageLayout.implicitHeight + 24
+                            visible: !window.showingAbout && (backend.errorMessage.length > 0 || backend.notice.length > 0)
+                            radius: 6; color: backend.errorMessage.length ? theme.errorSurface : theme.accentSurface; border.color: theme.border
+                            RowLayout {
+                                id: messageLayout
+                                anchors.fill: parent; anchors.margins: 12
+                                Text { textFormat: Text.PlainText; text: backend.errorMessage || backend.notice; color: backend.errorMessage.length ? theme.danger : theme.text; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; Accessible.role: Accessible.AlertMessage }
+                                ActionButton { theme: window.theme; text: "Dismiss"; subtle: true; onClicked: backend.dismissMessage() }
+                            }
+                        }
+                        HeadsetSummary { app: window; visible: !window.showingAbout; Layout.fillWidth: true }
+                        Text { textFormat: Text.PlainText; text: window.state.device_error || ""; visible: text.length > 0 && currentPage < 3; Layout.fillWidth: true; color: theme.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                        Text { textFormat: Text.PlainText; text: window.state.audio_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                        Text { textFormat: Text.PlainText; text: window.state.profile_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                        SoundPage { app: window; Layout.fillWidth: true; visible: currentPage === 0 }
+                        MicrophonePage { app: window; Layout.fillWidth: true; visible: currentPage === 1 }
+                        HeadsetPage { app: window; Layout.fillWidth: true; visible: currentPage === 2 }
+                        ApplicationsPage { app: window; Layout.fillWidth: true; visible: currentPage === 3 }
+                        AboutPage { app: window; Layout.fillWidth: true; visible: window.showingAbout }
+                        Item { Layout.preferredHeight: 16 + window.keyboardInset }
+                    }
+                }
+            }
+            Item {
+                id: toolbar
+                anchors { top: parent.top; left: parent.left; right: parent.right }
+                height: window.compactNavigation ? 58 : 72
+                AcrylicSurface {
+                    objectName: "headerMaterial"
+                    anchors.fill: parent
+                    theme: window.theme
+                    sourceItem: workspaceScene
+                    sourceRect: Qt.rect(0, 0, width, height)
+                    reduceTransparency: window.reduceTransparency
+                    translucentBacking: window.desktopTransparency
+                }
+                MouseArea { anchors.fill: parent }
+                RowLayout {
+                    objectName: "headerRow"
+                    anchors.fill: parent
+                    anchors.leftMargin: window.pageMargin
+                    anchors.rightMargin: window.pageMargin
                     spacing: 8
-                    Layout.fillWidth: true
-                    Text { textFormat: Text.PlainText; text: window.pages[currentPage].title; color: theme.text; font.pixelSize: window.compactNavigation ? 26 : 30; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                    Text { textFormat: Text.PlainText; visible: window.width >= 720; text: window.pages[currentPage].subtitle; color: theme.secondaryText; font.pixelSize: 14; Layout.fillWidth: true }
-                }
-                ActionButton { theme: window.theme; text: darkMode ? "Light theme" : "Dark theme"; subtle: true; onClicked: darkMode = !darkMode }
-                ActionButton { objectName: "refreshButton"; theme: window.theme; text: "Refresh"; visible: !window.showingAbout; enabled: !backend.busy; onClicked: backend.refresh(); ToolTip.text: "Refresh status (Ctrl+R)"; ToolTip.visible: hovered }
-            }
-            ProgressBar { Layout.fillWidth: true; implicitHeight: 3; indeterminate: true; visible: backend.busy && !window.showingAbout }
-            ScrollView {
-                id: contentScroll
-                objectName: "contentScroll"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                contentWidth: availableWidth
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ColumnLayout {
-                    width: contentScroll.availableWidth - window.pageMargin * 2
-                    x: window.pageMargin
-                    spacing: 16
-                    Rectangle {
+                    Text {
+                        objectName: "headerTitle"
+                        textFormat: Text.PlainText; text: window.pages[window.currentPage].title
+                        color: theme.text; font.pixelSize: window.compactNavigation ? 23 : 28; font.weight: Font.DemiBold
                         Layout.fillWidth: true
-                        implicitHeight: connectionLabel.implicitHeight + 32
-                        objectName: "connectionWarning"
-                        visible: !backend.connected && !window.showingAbout
-                        radius: 6; color: theme.errorSurface; border.color: theme.border
-                        Text { textFormat: Text.PlainText; id: connectionLabel; anchors.fill: parent; anchors.margins: 16; text: "The INZONE service is unavailable. Start the user service, then select Refresh."; color: theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
                     }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: messageLayout.implicitHeight + 24
-                        visible: !window.showingAbout && (backend.errorMessage.length > 0 || backend.notice.length > 0)
-                        radius: 6; color: backend.errorMessage.length ? theme.errorSurface : theme.accentSurface; border.color: theme.border
-                        RowLayout {
-                            id: messageLayout
-                            anchors.fill: parent; anchors.margins: 12
-                            Text { textFormat: Text.PlainText; text: backend.errorMessage || backend.notice; color: backend.errorMessage.length ? theme.danger : theme.text; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; Accessible.role: Accessible.AlertMessage }
-                            ActionButton { theme: window.theme; text: "Dismiss"; subtle: true; onClicked: backend.dismissMessage() }
+                    ActionButton {
+                        id: appearanceButton
+                        objectName: "appearanceButton"
+                        theme: window.theme; text: "Appearance"; iconKind: "appearance"; subtle: true
+                        iconOnly: window.compactNavigation
+                        onClicked: appearanceMenu.open()
+                        AppearanceMenu {
+                            id: appearanceMenu
+                            app: window; backdrop: workspaceScene
+                            x: appearanceButton.width - width
+                            y: appearanceButton.height + 5
                         }
                     }
-                    Surface {
-                        objectName: "headsetSummary"
-                        visible: !window.showingAbout
-                        theme: window.theme
-                        Layout.fillWidth: true
-                        padding: 20
-                        contentItem: RowLayout {
-                            spacing: 16
-                            Rectangle { implicitWidth: 48; implicitHeight: 48; radius: 8; color: theme.accentSurface; LineIcon { anchors.centerIn: parent; width: 30; height: 30; kind: "headset"; strokeColor: theme.accentText } }
-                            ColumnLayout {
-                                spacing: 5
-                                Layout.fillWidth: true
-                                Text {
-                                    objectName: "headsetName"
-                                    textFormat: Text.PlainText
-                                    text: device.connected && device.device_name ? device.device_name : "INZONE H9 II"
-                                    color: theme.text; font.pixelSize: 16; font.weight: Font.DemiBold
-                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                }
-                                Text { textFormat: Text.PlainText; text: window.state.device_error ? "Headset status unavailable" : device.connected ? "Connected via USB transceiver" : "Headset disconnected"; color: theme.secondaryText; font.pixelSize: 12; Layout.fillWidth: true }
-                            }
-                            ColumnLayout {
-                                spacing: 5
-                                Text { textFormat: Text.PlainText; text: device.battery && device.battery.percent !== null && device.battery.percent !== undefined ? device.battery.percent + "% battery" : "Battery unavailable"; color: theme.text; font.pixelSize: 13; Layout.alignment: Qt.AlignRight }
-                                Text { textFormat: Text.PlainText; text: "Active · " + window.profileName(window.state.active_profile); color: theme.accentText; font.pixelSize: 12; Layout.alignment: Qt.AlignRight }
-                            }
-                        }
+                    ActionButton {
+                        objectName: "refreshButton"
+                        theme: window.theme; text: "Refresh"; iconKind: "refresh"
+                        iconOnly: window.compactNavigation
+                        visible: !window.showingAbout; enabled: !backend.busy; onClicked: backend.refresh()
+                        ToolTip.text: "Refresh status (Ctrl+R)"
                     }
-                    Text { textFormat: Text.PlainText; text: window.state.device_error || ""; visible: text.length > 0 && currentPage < 3; Layout.fillWidth: true; color: theme.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap }
-                    Text { textFormat: Text.PlainText; text: window.state.audio_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
-                    Text { textFormat: Text.PlainText; text: window.state.profile_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
-                    SoundPage { app: window; Layout.fillWidth: true; visible: currentPage === 0 }
-                    MicrophonePage { app: window; Layout.fillWidth: true; visible: currentPage === 1 }
-                    HeadsetPage { app: window; Layout.fillWidth: true; visible: currentPage === 2 }
-                    ApplicationsPage { app: window; Layout.fillWidth: true; visible: currentPage === 3 }
-                    AboutPage { app: window; Layout.fillWidth: true; visible: window.showingAbout }
-                    Item { Layout.preferredHeight: 16 + window.keyboardInset }
                 }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.border }
+                ProgressBar { anchors.bottom: parent.bottom; width: parent.width; height: 3; indeterminate: true; visible: backend.busy && !window.showingAbout }
             }
-            Text { textFormat: Text.PlainText; text: window.showingAbout ? "INZONE Linux · Community-developed headset control" : backend.busy ? "Applying changes…" : "Changes are verified by the INZONE service."; color: theme.secondaryText; font.pixelSize: 11; Layout.leftMargin: window.pageMargin; Layout.topMargin: 12; Layout.bottomMargin: 12 }
         }
     }
+
+    SetupDialog { id: setupDialog; app: window; parent: dialogArea }
 
     Item {
         id: dialogArea
@@ -318,6 +330,7 @@ ApplicationWindow {
     }
     Dialog {
         id: profileDialog
+        background: Rectangle { radius: 12; color: theme.surface; border.color: theme.controlBorder }
         objectName: "profileDialog"
         property bool rename: false
         parent: dialogArea
@@ -346,6 +359,7 @@ ApplicationWindow {
     }
     Dialog {
         id: deleteDialog
+        background: Rectangle { radius: 12; color: theme.surface; border.color: theme.controlBorder }
         objectName: "deleteProfileDialog"
         parent: dialogArea
         anchors.centerIn: parent

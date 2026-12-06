@@ -11,6 +11,8 @@ TestCase {
     QtObject {
         id: mockBackend
         property string stateJSON: "{}"
+        property string setupStage: "idle"
+        property string setupDetail: ""
         property bool connected: true
         property bool busy: false
         property bool refreshing: false

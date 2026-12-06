@@ -24,7 +24,8 @@ ColumnLayout {
         Text { textFormat: Text.PlainText; text: row.title; font.pixelSize: 14; color: row.enabled ? app.theme.text : app.theme.disabledText; Layout.fillWidth: true }
         Text { textFormat: Text.PlainText; text: available ? Math.round(volume.value) + "%" : "Unavailable"; font.pixelSize: 13; color: app.theme.secondaryText }
     }
-    Slider {
+    AudioSlider {
+        theme: row.app.theme
         id: volume
         objectName: "hostVolume_" + row.field
         Layout.fillWidth: true

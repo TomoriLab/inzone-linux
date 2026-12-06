@@ -3,10 +3,10 @@ import QtQuick.Controls.Basic
 
 Pane {
     required property QtObject theme
-    padding: 24
+    padding: 20
     background: Rectangle {
         color: theme.surface
-        radius: 8
+        radius: 12
         border.color: theme.border
         border.width: 1
     }

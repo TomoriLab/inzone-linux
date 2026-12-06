@@ -32,6 +32,9 @@ QML_DEPENDENCIES = {
 REQUIRED_FILES = (
     "usr/share/inzone-linux/gui/Main.qml",
     "usr/share/inzone-linux/gui/components/HostVolume.qml",
+    "usr/share/inzone-linux/gui/components/AcrylicSurface.qml",
+    "usr/share/inzone-linux/gui/components/SetupDialog.qml",
+    "usr/share/inzone-linux/gui/shaders/acrylic.frag.qsb",
     "usr/share/applications/dev.zeroday0619.desktop",
     "usr/share/metainfo/dev.zeroday0619.InzoneControl.metainfo.xml",
     "usr/share/icons/hicolor/scalable/apps/dev.zeroday0619.svg",

@@ -62,15 +62,6 @@ public struct AssetFetcher: Sendable {
         }
         let installer = (options.installer ?? downloads.appendingPathComponent(preferred.url.lastPathComponent))
             .standardizedFileURL.resolvingSymlinksInPath()
-        var sevenZip: URL?
-        var decompiler: URL?
-        if !options.downloadOnly {
-            guard let archiveTool = executable("7zz") ?? executable("7z") else {
-                throw InzoneError.message("Install 7-Zip (7zz or 7z) before extracting assets.")
-            }
-            sevenZip = archiveTool
-            decompiler = try prepareDecompiler(options.decompiler ?? options.repository.appendingPathComponent("tools/ilspycmd"))
-        }
         let metadata: InstallerMetadata
         if FileManager.default.fileExists(atPath: installer.path) {
             let candidates = options.installer == nil ? [preferred] : catalog.releases
@@ -86,9 +77,12 @@ public struct AssetFetcher: Sendable {
                                     size: metadata.size, configuration: configuration)
             print("Installer SHA-256 verified.")
         }
-        if let sevenZip, let decompiler {
-            try prepare(installer: installer, metadata: metadata, sevenZip: sevenZip, decompiler: decompiler)
+        guard !options.downloadOnly else { return }
+        guard let sevenZip = executable("7zz") ?? executable("7z") else {
+            throw InzoneError.message("Install 7-Zip (7zz or 7z) before extracting assets.")
         }
+        let decompiler = try prepareDecompiler(options.decompiler ?? options.repository.appendingPathComponent("tools/ilspycmd"))
+        try prepare(installer: installer, metadata: metadata, sevenZip: sevenZip, decompiler: decompiler)
     }
 
     static func cachedInstallerMessage(_ installer: URL) -> String {
