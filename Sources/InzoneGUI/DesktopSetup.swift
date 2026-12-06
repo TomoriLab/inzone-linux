@@ -9,18 +9,19 @@ final class DesktopSetup {
     private var pendingInstaller: String?
 
     func start(path: String, confirmed: Bool) throws {
-        guard process == nil, !confirmed || pendingInstaller == path else {
-            throw CocoaError(.userCancelled)
-        }
+        guard process == nil else { throw CocoaError(.userCancelled) }
+        let previousInstaller = pendingInstaller
         pendingInstaller = nil
-        let installer: URL
+        let selection: URL
         if path.hasPrefix("/") {
-            installer = URL(fileURLWithPath: path)
+            selection = URL(fileURLWithPath: path)
         } else if let file = URL(string: path), file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost" {
-            installer = file
+            selection = file
         } else {
             throw CocoaError(.fileReadInvalidFileName)
         }
+        let installer = selection.resolvingSymlinksInPath()
+        guard !confirmed || previousInstaller == installer.path else { throw CocoaError(.userCancelled) }
         let attributes = try installer.resourceValues(forKeys: [.isRegularFileKey])
         guard attributes.isRegularFile == true else { throw CocoaError(.fileReadInvalidFileName) }
         let manager = FileManager.default
@@ -41,7 +42,7 @@ final class DesktopSetup {
             task.standardError = handle
             try task.run()
             process = task
-            pendingInstaller = path
+            pendingInstaller = installer.path
         } catch {
             cleanup()
             throw error
@@ -81,12 +82,13 @@ final class DesktopSetup {
         let parent = directory.path == "/" ? "/" : directory.deletingLastPathComponent().path
         let listing: Listing
         do {
-            let urls = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+            let urls = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
                                                        options: [.skipsHiddenFiles])
             let entries = urls.compactMap { url -> Entry? in
-                let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                guard isDirectory || url.pathExtension.lowercased() == "exe" else { return nil }
-                return Entry(name: url.lastPathComponent, path: url.path, directory: isDirectory)
+                var isDirectory: ObjCBool = false
+                guard manager.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                      isDirectory.boolValue || url.pathExtension.lowercased() == "exe" else { return nil }
+                return Entry(name: url.lastPathComponent, path: url.path, directory: isDirectory.boolValue)
             }.sorted { first, second in
                 if first.directory != second.directory { return first.directory }
                 return first.name.localizedStandardCompare(second.name) == .orderedAscending

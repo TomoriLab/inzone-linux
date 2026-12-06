@@ -334,6 +334,9 @@ if(BUILD_TESTING)
         endforeach()
     endif()
 
+    add_test(NAME inzone-gui-installer-paths
+        COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneGUITests/installer_paths.py" "$<TARGET_FILE:inzone-gui>")
     add_test(NAME inzone-dbus-integration
         COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/session_bus.py"
