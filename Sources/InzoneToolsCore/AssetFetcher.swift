@@ -50,9 +50,18 @@ public struct AssetFetcher: Sendable {
     }
 
     public func run() async throws {
-        let metadata = try InstallerMetadata.load(options.repository.appendingPathComponent("evidence/installer.json"))
-        let installer = (options.installer ?? options.repository.appendingPathComponent("downloads")
-            .appendingPathComponent(metadata.url.lastPathComponent)).standardizedFileURL.resolvingSymlinksInPath()
+        let catalog = try InstallerCatalog.load(options.repository.appendingPathComponent("evidence/installer.json"))
+        let downloads = options.repository.appendingPathComponent("downloads")
+        let preferred: InstallerMetadata
+        if options.offline && options.installer == nil {
+            preferred = catalog.releases.first { release in
+                FileManager.default.fileExists(atPath: downloads.appendingPathComponent(release.url.lastPathComponent).path)
+            } ?? catalog.current
+        } else {
+            preferred = catalog.current
+        }
+        let installer = (options.installer ?? downloads.appendingPathComponent(preferred.url.lastPathComponent))
+            .standardizedFileURL.resolvingSymlinksInPath()
         var sevenZip: URL?
         var decompiler: URL?
         if !options.downloadOnly {
@@ -62,13 +71,16 @@ public struct AssetFetcher: Sendable {
             sevenZip = archiveTool
             decompiler = try prepareDecompiler(options.decompiler ?? options.repository.appendingPathComponent("tools/ilspycmd"))
         }
+        let metadata: InstallerMetadata
         if FileManager.default.fileExists(atPath: installer.path) {
-            try Self.verify(installer, expected: metadata.sha256, size: metadata.size)
+            let candidates = options.installer == nil ? [preferred] : catalog.releases
+            metadata = try Self.verify(installer, matching: candidates)
             print(Self.cachedInstallerMessage(installer))
         } else {
             guard options.installer == nil, !options.offline else {
                 throw InzoneError.message("Installer not found: \(installer.path)")
             }
+            metadata = catalog.current
             print(Self.downloadMessage(version: metadata.version))
             try await Self.download(metadata.url, target: installer, expected: metadata.sha256,
                                     size: metadata.size, configuration: configuration)
@@ -90,17 +102,21 @@ public struct AssetFetcher: Sendable {
             + " from Sony..."
     }
 
-    static func verify(_ file: URL, expected: String, size: Int64? = nil) throws {
+    @discardableResult
+    private static func verify<Pin: PinnedFile>(_ file: URL, matching pins: [Pin]) throws -> Pin {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw InzoneError.message("Expected a regular file: \(file.lastPathComponent)")
         }
-        if let size, Int64(values.fileSize ?? -1) != size {
+        let candidates = pins.filter { $0.size == Int64(values.fileSize ?? -1) }
+        guard !candidates.isEmpty else {
             throw InzoneError.message("Unexpected file size: \(file.lastPathComponent)")
         }
-        guard try Digests.sha256(file: file) == expected else {
+        let digest = try Digests.sha256(file: file)
+        guard let match = candidates.first(where: { $0.sha256 == digest }) else {
             throw InzoneError.message("SHA-256 mismatch: \(file.lastPathComponent)")
         }
+        return match
     }
 
     static func verify(_ fileHandle: FileHandle, name: String, expected: String, size: Int64? = nil) throws {
@@ -143,6 +159,16 @@ public struct AssetFetcher: Sendable {
             guard let dotnet = executable("dotnet") else {
                 throw InzoneError.message("Install the .NET 10 SDK to obtain ilspycmd.")
             }
+            // Swift worker threads can block SIGCHLD, which NuGet needs to reap its signature verifier.
+            var childExit = sigset_t()
+            sigemptyset(&childExit)
+            sigaddset(&childExit, SIGCHLD)
+            var previousMask = sigset_t()
+            let status = pthread_sigmask(SIG_UNBLOCK, &childExit, &previousMask)
+            guard status == 0 else {
+                throw InzoneError.message("Cannot unblock SIGCHLD for NuGet: \(String(cString: strerror(status))).")
+            }
+            defer { _ = pthread_sigmask(SIG_SETMASK, &previousMask, nil) }
             print("Installing ilspycmd \(Self.decompilerVersion) from NuGet...")
             _ = try runTool([
                 "env", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", dotnet.path,
@@ -170,7 +196,7 @@ public struct AssetFetcher: Sendable {
         defer { try? manager.removeItem(at: stage) }
         let msi = stage.appendingPathComponent("INZONEHub.msi")
         try Self.extractMSI(installer: installer, destination: msi, offset: metadata.msi.offset, size: metadata.msi.size)
-        try Self.verify(msi, expected: metadata.msi.sha256, size: metadata.msi.size)
+        try Self.verify(msi, matching: [metadata.msi])
         print("Extracting MSI and CAB without running Windows code...")
         let extractedMSI = stage.appendingPathComponent("msi")
         _ = try runTool([sevenZip.path, "x", "-y", "-bd", "-o" + extractedMSI.path, msi.path, "Data1.cab"], timeout: 120)
@@ -178,7 +204,7 @@ public struct AssetFetcher: Sendable {
         _ = try runTool([sevenZip.path, "x", "-y", "-bd", "-o" + payload.path,
                          extractedMSI.appendingPathComponent("Data1.cab").path], timeout: 120)
         for (name, pin) in metadata.payload {
-            try Self.verify(payload.appendingPathComponent(name), expected: pin.sha256, size: pin.size)
+            try Self.verify(payload.appendingPathComponent(name), matching: [pin])
         }
         let decompiled = stage.appendingPathComponent("decompiled")
         try manager.createDirectory(at: decompiled, withIntermediateDirectories: false)
@@ -571,12 +597,37 @@ private struct ManagedPayloadManifest: Codable {
     }
 }
 
-struct InstallerMetadata: Decodable, Sendable {
-    struct FilePin: Decodable, Sendable {
+struct InstallerCatalog: Decodable {
+    let current: InstallerMetadata
+    let releases: [InstallerMetadata]
+
+    private enum CodingKeys: String, CodingKey { case previous }
+
+    init(from decoder: any Decoder) throws {
+        // The top-level pin remains readable by tools that support a single release.
+        current = try InstallerMetadata(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let previous = try container.decodeIfPresent([InstallerMetadata].self, forKey: .previous) ?? []
+        releases = [current] + previous
+        for release in releases { try release.validate() }
+    }
+
+    static func load(_ path: URL) throws -> Self {
+        try JSONDecoder().decode(Self.self, from: Data(contentsOf: path))
+    }
+}
+
+private protocol PinnedFile {
+    var size: Int64 { get }
+    var sha256: String { get }
+}
+
+struct InstallerMetadata: Decodable, Sendable, PinnedFile {
+    struct FilePin: Decodable, Sendable, PinnedFile {
         let size: Int64
         let sha256: String
     }
-    struct EmbeddedMSI: Decodable, Sendable {
+    struct EmbeddedMSI: Decodable, Sendable, PinnedFile {
         let offset: UInt64
         let size: Int64
         let sha256: String
@@ -587,12 +638,6 @@ struct InstallerMetadata: Decodable, Sendable {
     let version: String
     let msi: EmbeddedMSI
     let payload: [String: FilePin]
-
-    static func load(_ path: URL) throws -> InstallerMetadata {
-        let metadata = try JSONDecoder().decode(Self.self, from: Data(contentsOf: path))
-        try metadata.validate()
-        return metadata
-    }
 
     func validate() throws {
         try HTTPSDownloadPolicy.validate(url)

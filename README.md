@@ -62,6 +62,9 @@ Sony account and cloud functions are outside the project scope. Firmware support
 
 In compliance with Sony proprietary licensing, no binary assets are bundled in this repository. A single `make` invocation downloads the official installer, verifies its integrity, extracts filter assets, builds the binaries, and installs the driver stack.
 
+The default download is Sony INZONE Hub **1.0.21.0**. If you already have the
+1.0.19.0 installer, you can still use it for [offline asset preparation](docs/repository-files.md#build-configuration-examples).
+
 ### 1. Install Dependencies
 Debian / Ubuntu:
 ```sh

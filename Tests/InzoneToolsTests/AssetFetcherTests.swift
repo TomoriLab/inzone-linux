@@ -1,5 +1,6 @@
 import Foundation
 import FoundationNetworking
+import Glibc
 import XCTest
 import InzoneCore
 @testable import InzoneToolsCore
@@ -269,6 +270,47 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         }
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent("downloads").path))
+    }
+
+    func testExplicitRenamedInstallerMatchesPreviousPinByContent() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        _ = try fixture.writeMetadata(includePrevious: true)
+        let renamed = fixture.directory.appendingPathComponent("renamed.exe")
+        try fixture.previousInstaller.write(to: renamed)
+
+        try await AssetFetcher(options: .init(repository: fixture.directory, installer: renamed,
+                                               offline: true, downloadOnly: true),
+                               runner: ScriptedRunner.unused(), configuration: Self.configuration(), environment: [:]).run()
+    }
+
+    func testOfflineUsesPreviousCacheAndOnlineDownloadsCurrentRelease() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let currentURL = StubProtocol.register(.init(body: fixture.installer))
+        _ = try fixture.writeMetadata(currentURL: currentURL, includePrevious: true)
+        let cache = fixture.directory.appendingPathComponent("downloads")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let previous = cache.appendingPathComponent("previous.exe")
+        let current = cache.appendingPathComponent(currentURL.lastPathComponent)
+        try fixture.previousInstaller.write(to: previous)
+
+        let offline = AssetFetcher(options: .init(repository: fixture.directory, offline: true, downloadOnly: true),
+                                   runner: ScriptedRunner.unused(), configuration: Self.configuration(), environment: [:])
+        try await offline.run()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: current.path))
+        try await AssetFetcher(options: .init(repository: fixture.directory, downloadOnly: true),
+                               runner: ScriptedRunner.unused(), configuration: Self.configuration(), environment: [:]).run()
+        XCTAssertEqual(try Data(contentsOf: current), fixture.installer)
+        XCTAssertEqual(try Data(contentsOf: previous), fixture.previousInstaller)
+
+        try fixture.previousInstaller.write(to: current)
+        do {
+            try await offline.run()
+            XCTFail("Content from another release was accepted in the current release's cache entry")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("SHA-256 mismatch"), error.localizedDescription)
+        }
     }
 
     func testExplicitMissingInstallerDoesNotFallBackToDownload() async throws {
@@ -658,6 +700,12 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
     }
 
     func testDecompilerInstallPinsVersionSourceAndTelemetryEnvironment() throws {
+        var childExit = sigset_t()
+        sigemptyset(&childExit)
+        sigaddset(&childExit, SIGCHLD)
+        var originalMask = sigset_t()
+        XCTAssertEqual(pthread_sigmask(SIG_BLOCK, &childExit, &originalMask), 0)
+        defer { _ = pthread_sigmask(SIG_SETMASK, &originalMask, nil) }
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = fixture.directory.appendingPathComponent("tools/ilspycmd")
@@ -665,6 +713,9 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         try Data().write(to: dotnet)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dotnet.path)
         let runner = ScriptedRunner { arguments, timeout in
+            var mask = sigset_t()
+            XCTAssertEqual(pthread_sigmask(SIG_SETMASK, nil, &mask), 0)
+            XCTAssertEqual(sigismember(&mask, SIGCHLD), arguments.first == "env" ? 0 : 1)
             if arguments.first == "env" {
                 XCTAssertEqual(arguments, [
                     "env", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", dotnet.path,
@@ -700,23 +751,32 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         let msi = Data("embedded MSI".utf8)
         let assembly = Data("managed assembly".utf8)
         var installer: Data { Data("prefix".utf8) + msi + Data("suffix".utf8) }
+        var previousInstaller: Data { Data("legacy".utf8) + msi + Data("suffix".utf8) }
 
         init() throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent("inzone-fetch-tests-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         }
 
-        func writeMetadata() throws -> InstallerMetadata {
+        func writeMetadata(currentURL: URL = URL(string: "https://fixture.invalid/installer.exe")!,
+                           includePrevious: Bool = false) throws -> InstallerMetadata {
             let path = directory.appendingPathComponent("evidence/installer.json")
             try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let value: [String: Any] = [
-                "url": "https://fixture.invalid/installer.exe", "version": "fixture", "size": installer.count,
+            var value: [String: Any] = [
+                "url": currentURL.absoluteString, "version": "fixture", "size": installer.count,
                 "sha256": Digests.sha256(installer),
                 "msi": ["offset": 6, "size": msi.count, "sha256": Digests.sha256(msi)],
                 "payload": ["inzonehub.dll": ["size": assembly.count, "sha256": Digests.sha256(assembly)]],
             ]
+            if includePrevious {
+                var previous = value
+                previous["url"] = "https://fixture.invalid/previous.exe"
+                previous["version"] = "previous"
+                previous["sha256"] = Digests.sha256(previousInstaller)
+                value["previous"] = [previous]
+            }
             try JSONSerialization.data(withJSONObject: value).write(to: path)
-            return try InstallerMetadata.load(path)
+            return try InstallerCatalog.load(path).current
         }
 
         func contents() throws -> [String] {

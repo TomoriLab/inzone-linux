@@ -6,8 +6,15 @@ This document presents a technical analysis of Sony official utility, **INZONE H
 
 ## 1. Provenance & Asset Integrity
 
+The analysis below used Hub 1.0.19.0. Asset preparation now defaults to
+1.0.21.0. Its installer, embedded MSI and managed `inzonehub.dll` have new
+hashes. The native virtualizer, both HKI files, H9 II BA filter and
+`control.yaml` are byte-identical across the two releases. The exported EQ
+tables and presets differ only in the recorded managed DLL hash. The
+[installer manifest](../evidence/installer.json) lists both sets of pins.
+
 - **Official Support Page**: [Sony MDR-G600/G900N Software Support](https://support.sony.jp/electronics/support/headphones-gaming-headphones/mdr-g600/software/00384248)
-- **Official Installer Download URL**: `https://info.update.sony.net/HP002/APID001WN00/contents/0011/INZONEHub_Setup_1.0.19.0.exe`
+- **Original 1.0.19.0 installer URL (retired)**: `https://info.update.sony.net/HP002/APID001WN00/contents/0011/INZONEHub_Setup_1.0.19.0.exe`
 
 ### 1.1. Key Binaries & Assets SHA-256 Digest Matrix
 

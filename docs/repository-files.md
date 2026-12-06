@@ -57,7 +57,7 @@ execute tests before installation.
 | --- | --- |
 | `make` or `make install` | Prepare assets, build the stack, and install user files; request `sudo` for the system udev and LADSPA files |
 | `make sync` | Resolve Swift dependencies using `Package.swift` and `Package.resolved` |
-| `make fetch` | Download `INZONEHub_Setup_1.0.19.0.exe` and verify its fixed SHA-256; do not extract it |
+| `make fetch` | Download `INZONEHub_Setup_1.0.21.0.exe` and verify its size and SHA-256 |
 | `make assets` | Prepare filters and EQ tables, the retained payload set, and the analysis inventory |
 | `make native-build` | Compile `Sources/InzoneDSP/` as the Embedded Swift LADSPA plugin `native/inzone_dsp.so` |
 | `make swift-build` | Build the CLI, setup utility, and service with a statically linked Swift runtime |
@@ -131,14 +131,17 @@ files, and audio services that survives every power failure.
 
 ## Build configuration examples
 
-Offline asset preparation requires the installer, Swift dependencies, and
-extraction tools to be available locally:
+Offline asset preparation requires local Swift dependencies and extraction
+tools. It looks in `downloads/` for the 1.0.21.0 installer first and uses the
+cached 1.0.19.0 installer if the newer file is absent.
 
 ```sh
 make assets FETCH_FLAGS=--offline
 ```
 
-Use an existing installer file:
+Use `--installer` to select either release by path. The extractor identifies
+the file by size and SHA-256 and verifies its MSI and payload against the
+matching release in the [installer manifest](../evidence/installer.json).
 
 ```sh
 make assets FETCH_FLAGS='--installer /path/to/INZONEHub_Setup_1.0.19.0.exe'

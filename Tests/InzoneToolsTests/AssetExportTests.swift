@@ -34,9 +34,17 @@ final class AssetExportTests: XCTestCase {
         try Data(source.utf8).write(to: directory.appendingPathComponent(type + ".decompiled.cs"))
     }
 
-    private func canonicalHash(_ file: URL) throws -> String {
-        let value = try JSONSupport.decode(Data(contentsOf: file))
-        return try Digests.sha256(Data(JSONSupport.encode(value).utf8))
+    private func assertAssetOracle(_ output: URL, library: URL, contentSHA256: String,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+        let bytes = try Data(contentsOf: output)
+        XCTAssertEqual(bytes.last, 10, file: file, line: line)
+        var value = try XCTUnwrap(JSONSupport.decode(bytes) as? [String: Any], file: file, line: line)
+        let sourceDigest = try Digests.sha256(file: library)
+        let catalog = try InstallerCatalog.load(repository.appendingPathComponent("evidence/installer.json"))
+        XCTAssertTrue(catalog.releases.contains { $0.payload["inzonehub.dll"]?.sha256 == sourceDigest },
+                      "Unrecognized managed DLL", file: file, line: line)
+        XCTAssertEqual(value.removeValue(forKey: "managed_dll_sha256") as? String, sourceDigest, file: file, line: line)
+        XCTAssertEqual(try Digests.sha256(Data(JSONSupport.encode(value).utf8)), contentSHA256, file: file, line: line)
     }
 
     private func tableSource(count: Int = 10) -> String {
@@ -67,10 +75,7 @@ final class AssetExportTests: XCTestCase {
         try withSources { _, _, destination in
             try AssetExport.equalizerTables(payload: library.deletingLastPathComponent(), decompiled: source.deletingLastPathComponent(), destination: destination)
             let output = destination.appendingPathComponent("sony-eq-tables.json")
-            XCTAssertEqual(try canonicalHash(output), "5096ca61d57c3061f52e14bad7f920d3d566f5f8052e69941e8e36fb323730d6")
-            let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: output)) as? [String: Any])
-            XCTAssertEqual(value["managed_dll_sha256"] as? String, "77082a578f25b2ef6722e256fd7f53de0d69678a8c852a7aaf4e8f569c542a5f")
-            XCTAssertEqual(try Data(contentsOf: output).last, 10)
+            try assertAssetOracle(output, library: library, contentSHA256: "2ee01b0010f1bfaed36d06f8efe0cd27cddf4a77d17b39bc0e8f473ba4108b59")
         }
     }
 
@@ -81,10 +86,7 @@ final class AssetExportTests: XCTestCase {
         try withSources { _, _, destination in
             try AssetExport.presets(payload: library.deletingLastPathComponent(), decompiled: source.deletingLastPathComponent(), destination: destination)
             let output = destination.appendingPathComponent("sony-presets.json")
-            XCTAssertEqual(try canonicalHash(output), "83193365b6c7c5fc6a0588509d37c4f0feb4554c0f5194f483b2181651a138fd")
-            let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: output)) as? [String: Any])
-            XCTAssertEqual(value["control_yaml_sha256"] as? String, "859c9cc66538ab11156783199c2dcd19687895e72e48e4693799389c9aab4621")
-            XCTAssertEqual(try Data(contentsOf: output).last, 10)
+            try assertAssetOracle(output, library: library, contentSHA256: "c27758ae07ad59c04311cb3d9043bbf7adf08b33e957eca01474ecf2b3619e06")
         }
     }
 
