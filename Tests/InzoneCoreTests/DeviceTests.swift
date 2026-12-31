@@ -171,13 +171,50 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(runner.calls.count, 2)
     }
 
-    func testHostStatusReadsVolumeAndMicrophoneMute() throws {
-        let runner = DeviceRunner(output: #"[{"name":"alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game","volume":{"front-right":{"value_percent":"50%"},"front-left":{"value_percent":"42%"}},"mute":false},{"name":"alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat","volume":{"mono":{"value_percent":"70%"}},"mute":true}]"#)
+    func testHostStatusQueriesHeadsetNodesInCLocale() throws {
+        let runner = DeviceRunner { arguments in
+            switch arguments.last {
+            case "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game":
+                return .success("Volume: front-left: 27525 /  42% / -22.61 dB,   front-right: 32768 /  50% / -18.06 dB\n        balance 0.16\n")
+            case "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat":
+                return .failure(CommandError(arguments: arguments, status: 1, output: "Failed to get sink information: No such entity\n"))
+            default:
+                return .success(arguments[3] == "get-source-mute" ? "Mute: yes\n" : "Volume: mono: 45875 /  70% / -9.29 dB\n        balance 0.00\n")
+            }
+        }
         let levels = try InzoneDevice.hostLevels(runner: runner)
-        XCTAssertEqual(levels["game_volume"], 42)
-        XCTAssertEqual(levels["mic_volume"], 70)
-        XCTAssertEqual(levels["mic_mute"], 1)
-        XCTAssertNil(levels["chat_volume"])
+        XCTAssertEqual(levels, ["game_volume": 42, "mic_volume": 70, "mic_mute": 1])
+        XCTAssertEqual(runner.calls, [
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-source-volume", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-source-mute", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
+        ])
+    }
+
+    func testHostStatusReportsAudioServerFailures() throws {
+        let unavailable = DeviceRunner { arguments in
+            .failure(CommandError(arguments: arguments, status: 1, output: "Connection failure: Connection refused\n"))
+        }
+        XCTAssertThrowsError(try InzoneDevice.hostLevels(runner: unavailable))
+        let unreadable = DeviceRunner { _ in .success("Volume: unknown\n") }
+        XCTAssertThrowsError(try InzoneDevice.hostLevels(runner: unreadable))
+        XCTAssertNil(InzoneDevice.channelPercentage(in: "no value"))
+        XCTAssertNil(InzoneDevice.channelPercentage(in: "Volume: unknown\n"))
+        XCTAssertEqual(InzoneDevice.channelPercentage(in: "Volume: mono: 65536 / 100% / 0.00 dB\n"), 100)
+    }
+
+    func testHostVolumePrefersFrontLeftThenMonoThenFirstChannelByName() {
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: front-right: 32768 /  50% / -18.06 dB,   front-left: 27525 /  42% / -22.61 dB\n        balance -0.16\n"
+        ), 42)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: aux1: 26214 /  40% / -23.88 dB,   mono: 19661 /  30% / -31.37 dB\n"
+        ), 30)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: aux1: 26214 /  40% / -23.88 dB,   aux0: 19661 /  30% / -31.37 dB\n"
+        ), 30)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in: "Volume: front-left: 0 /   0% / -inf dB,   front-right: 0 /   0% / -inf dB\n"), 0)
     }
 
     func testTransportReassemblesFragmentsAndMatchesMultipartReplies() throws {
@@ -697,8 +734,9 @@ final class DeviceTests: XCTestCase {
 private final class DeviceRunner: CommandRunning, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [[String]] = []
-    private let output: String
-    init(output: String = "") { self.output = output }
+    private let respond: @Sendable ([String]) -> Result<String, Error>
+    init(output: String = "") { respond = { _ in .success(output) } }
+    init(respond: @escaping @Sendable ([String]) -> Result<String, Error>) { self.respond = respond }
     var calls: [[String]] {
         lock.lock()
         defer { lock.unlock() }
@@ -708,6 +746,6 @@ private final class DeviceRunner: CommandRunning, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         recorded.append(arguments)
-        return output
+        return try respond(arguments).get()
     }
 }

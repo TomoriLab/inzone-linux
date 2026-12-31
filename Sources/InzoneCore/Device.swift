@@ -698,21 +698,53 @@ public final class InzoneDevice: @unchecked Sendable {
     }
 
     public static func hostLevels(runner: any CommandRunning) throws -> [String: Int] {
+        // Query only the headset nodes, in the C locale. Listing every node as JSON fails when other
+        // devices carry translated, non-ASCII descriptions, and localized text output cannot be parsed.
         var result: [String: Int] = [:]
-        for category in ["sinks", "sources"] {
-            let output = try runner.run(["pactl", "-f", "json", "list", category], input: nil, timeout: 5)
-            guard let nodes = try JSONSupport.decode(Data(output.utf8)) as? [[String: Any]] else { throw InzoneError.message("Invalid host audio status.") }
-            for (key, target, nodeCategory) in hostTargets where category == nodeCategory {
-                guard let node = nodes.first(where: { $0["name"] as? String == target }),
-                      let volumes = node["volume"] as? [String: [String: Any]],
-                      let first = volumes["front-left"] ?? volumes["mono"] ?? volumes.keys.sorted().first.flatMap({ volumes[$0] }),
-                      let percent = first["value_percent"] as? String,
-                      let value = Int(percent.replacingOccurrences(of: "%", with: "")) else { continue }
-                result[key] = value
-                if key == "mic_volume", let muted = node["mute"] as? Bool { result["mic_mute"] = muted ? 1 : 0 }
+        for (key, target, category) in hostTargets {
+            let command = category == "sinks" ? "get-sink-volume" : "get-source-volume"
+            guard let output = try hostQuery([command, target], runner: runner) else { continue }
+            guard let value = channelPercentage(in: output) else {
+                throw InzoneError.message("Invalid host audio status for \(target).")
+            }
+            result[key] = value
+            if key == "mic_volume", let mute = try hostQuery(["get-source-mute", target], runner: runner) {
+                switch mute.trimmingCharacters(in: .whitespacesAndNewlines) {
+                case "Mute: yes": result["mic_mute"] = 1
+                case "Mute: no": result["mic_mute"] = 0
+                default: throw InzoneError.message("Invalid host microphone mute status.")
+                }
             }
         }
         return result
+    }
+
+    /// Returns nil when the node does not exist, for example while the dongle is disconnected.
+    private static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
+        do {
+            // Absolute, so the runner does not wrap it in a second /usr/bin/env.
+            return try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
+        } catch let error as CommandError where error.output.contains("No such entity") {
+            return nil
+        }
+    }
+
+    /// The volume in `pactl get-sink-volume` or `get-source-volume` output, such as
+    /// `Volume: front-left: 27525 /  42% / -22.61 dB,   front-right: ...`. Like the earlier JSON
+    /// reader, it takes front-left, then mono, then the first channel by name.
+    static func channelPercentage(in text: String) -> Int? {
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("Volume:") }) else { return nil }
+        var channels: [String: Int] = [:]
+        for channel in line.dropFirst("Volume:".count).split(separator: ",") {
+            let fields = channel.split(separator: ":", maxSplits: 1)
+            guard fields.count == 2,
+                  let percent = fields[1].split(separator: "/")
+                    .map({ $0.trimmingCharacters(in: .whitespaces) })
+                    .first(where: { $0.hasSuffix("%") }),
+                  let value = Int(percent.dropLast()) else { continue }
+            channels[fields[0].trimmingCharacters(in: .whitespaces)] = value
+        }
+        return channels["front-left"] ?? channels["mono"] ?? channels.keys.sorted().first.flatMap { channels[$0] }
     }
 
     public static func setHostField(_ name: String, value: Int, runner: any CommandRunning) throws {
