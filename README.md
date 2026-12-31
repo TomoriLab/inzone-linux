@@ -72,6 +72,21 @@ sudo apt update
 sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk
 ```
 
+Fedora (tested on Fedora 45):
+```sh
+sudo dnf install pipewire-utils pulseaudio-utils gcc make ladspa-devel git libxml2_2.13
+```
+Fedora's `swift-lang` package cannot be installed next to Fedora's `libdispatch`
+package (both ship `libdispatch.so` and `libBlocksRuntime.so`). Use the
+official Swift 6.3.3 toolchain for Fedora 41 from swift.org instead; on Fedora 45
+it needs `libxml2.so.2`, which `libxml2_2.13` provides:
+```sh
+mkdir -p ~/.local/opt/swift-6.3.3
+curl -fL https://download.swift.org/swift-6.3.3-release/fedora41/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE-fedora41.tar.gz \
+  | tar xz -C ~/.local/opt/swift-6.3.3 --strip-components=1
+make SWIFT=$HOME/.local/opt/swift-6.3.3/usr/bin/swift
+```
+
 ### 2. Build and Install
 **Run as a regular user (not root)**:
 ```sh
