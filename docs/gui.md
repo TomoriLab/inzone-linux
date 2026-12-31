@@ -40,7 +40,9 @@ The desktop has been tested with Swift 6.3.3 and Qt 6.11.2 and 6.12.0.
 
 `BUILD_TESTING` defaults to `ON`, so the test requirements also apply to the
 standard build and installation commands. Debian provides the QtTest QML module
-in `qml6-module-qttest`. To omit tests, pass
+in `qml6-module-qttest`. On Fedora, install `cmake ninja-build qt6-qtbase-devel
+qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtwayland-devel
+systemd-devel wayland-devel dbus-daemon python3`. To omit tests, pass
 `GUI_CMAKE_FLAGS='-DBUILD_TESTING=OFF'`. Re-enable `BUILD_TESTING` before running
 `gui-test`.
 

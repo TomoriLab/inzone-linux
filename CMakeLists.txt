@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.29)
 project(InzoneLinux VERSION 0.1.0 LANGUAGES C CXX Swift)
+# swiftc links PIE executables; compilers without --enable-default-pie (Fedora GCC) need -fPIC/-fPIE explicitly.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 include(GNUInstallDirs)
 include(FetchContent)
