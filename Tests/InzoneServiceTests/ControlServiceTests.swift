@@ -114,6 +114,26 @@ final class ControlServiceTests: XCTestCase {
         XCTAssertThrowsError(try state("SetHostField", "mic_volume", "", 50))
     }
 
+    func testStateExposesPresetBandGainsForPreview() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let paths = InzonePaths(home: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let backend = LiveControlBackend(paths: paths, offline: true)
+        XCTAssertEqual((try backend.state()["preset_equalizers"] as? [String: Any])?.isEmpty, true)
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("assets/sony-presets.json")
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw XCTSkip("Run make assets for the shipped Sony preset bank.")
+        }
+        try FileManager.default.createDirectory(at: paths.assetsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: paths.assetsDirectory.appendingPathComponent("sony-presets.json"))
+        let gains = try XCTUnwrap(backend.state()["preset_equalizers"] as? [String: [Int]])
+        XCTAssertEqual(Set(gains.keys), Set(SonyPresets.names))
+        for name in SonyPresets.names {
+            XCTAssertEqual(gains[name], try SonyPresets(paths: paths).preset(name)["eq"] as? [Int], name)
+        }
+    }
+
     func testUnreadableProfileStatusRemainsAnError() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let paths = InzonePaths(home: directory)

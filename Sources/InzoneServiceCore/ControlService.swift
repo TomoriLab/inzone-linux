@@ -130,6 +130,11 @@ public final class LiveControlBackend: ControlBackend {
             ["id": profile.identifier, "name": profile.name, "template": profile.templateProfile,
              "built_in": profile.isBuiltIn, "options": settings.dictionary(profile.options)]
         }
+        let presets = SonyPresets(paths: paths)
+        // A missing preset bank must not hide the rest of the state; the GUI then cannot preview presets.
+        let presetEqualizers = SonyPresets.names.reduce(into: [String: Any]()) { gains, name in
+            gains[name] = (try? presets.preset(name))?["eq"]
+        }
         var activeProfile = ""
         var profileError = ""
         do { activeProfile = try controller.status() }
@@ -144,6 +149,7 @@ public final class LiveControlBackend: ControlBackend {
             "playback_frame_choices": ProfileOptions.playbackFrameChoices,
             "default_playback_frames": ProfileOptions.defaultPlaybackFrames,
             "presets": SonyPresets.labels,
+            "preset_equalizers": presetEqualizers,
             "device": ["connected": false],
             "device_fields": InzoneDevice.fields.map { field -> [String: Any] in
                 ["name": field.name, "label": field.label, "values": field.values, "labels": field.labels]

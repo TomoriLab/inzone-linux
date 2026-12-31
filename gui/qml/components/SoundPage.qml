@@ -9,13 +9,30 @@ ColumnLayout {
     property var equalizerDraft: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property bool equalizerDirty: false
     property bool equalizerSubmitting: false
-    property bool presetSubmitting: false
+    property string previewedPreset: ""
     readonly property var frequencies: ["31.5", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
     readonly property var presetIds: Object.keys(app.state.presets || {})
     spacing: 16
     function loadEqualizer() {
         equalizerDraft = app.options.eq ? app.options.eq.slice() : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         equalizerDirty = false;
+        previewedPreset = "";
+    }
+    function previewPreset(identifier) {
+        var gains = (app.state.preset_equalizers || {})[identifier];
+        if (!gains) return;
+        equalizerDraft = gains.slice();
+        equalizerDirty = true;
+        previewedPreset = identifier;
+    }
+    function applyEqualizer() {
+        equalizerSubmitting = true;
+        var gains = previewedPreset.length > 0 ? (app.state.preset_equalizers || {})[previewedPreset] : null;
+        // An unedited preview applies the whole preset, including sound mode, ALC, and EQ enable.
+        if (gains && gains.join() === equalizerDraft.join())
+            app.invoke("ApplyPreset", app.selectedProfileId, previewedPreset, 0);
+        else
+            app.invoke("SetProfileOptions", app.selectedProfileId, JSON.stringify({eq: equalizerDraft, eq_enable: true}), 0);
     }
     function changeBand(index, value) {
         var next = equalizerDraft.slice();
@@ -26,15 +43,14 @@ ColumnLayout {
     Connections {
         target: page.app
         function onSelectedProfileIdChanged() { page.loadEqualizer(); }
-        function onOptionsChanged() { if (!page.equalizerDirty && !page.equalizerSubmitting && !page.presetSubmitting) page.loadEqualizer(); }
+        function onOptionsChanged() { if (!page.equalizerDirty && !page.equalizerSubmitting) page.loadEqualizer(); }
     }
     Connections {
         target: page.app.backend
         function onBusyChanged() {
-            if (page.app.backend.busy || (!page.equalizerSubmitting && !page.presetSubmitting)) return;
+            if (page.app.backend.busy || !page.equalizerSubmitting) return;
             if (page.app.backend.errorMessage.length === 0) page.loadEqualizer();
             page.equalizerSubmitting = false;
-            page.presetSubmitting = false;
         }
     }
     Component.onCompleted: loadEqualizer()
@@ -87,18 +103,15 @@ ColumnLayout {
                 SectionHeading { theme: page.app.theme; title: "Equalizer"; Layout.fillWidth: true }
                 VerifiedSwitch { theme: page.app.theme; backend: page.app.backend; text: "Enabled"; reportedChecked: page.app.options.eq_enable === true; enabled: page.app.canChange && page.app.selectedProfile !== null; Accessible.name: "Enable equalizer"; onToggled: page.app.changeOption("eq_enable", checked) }
             }
-            RowLayout {
+            ChoiceBox {
+                theme: page.app.theme
+                id: presetPicker
+                objectName: "presetSelector"
                 Layout.fillWidth: true
-                spacing: 12
-                ChoiceBox {
-                    theme: page.app.theme
-                    id: presetPicker
-                    Layout.fillWidth: true
-                    model: page.presetIds.map(function(identifier) { return page.app.state.presets[identifier]; })
-                    enabled: page.app.canChange && count > 0
-                    Accessible.name: "Sony sound preset"
-                }
-                ActionButton { theme: page.app.theme; text: "Use Sony preset"; enabled: page.app.canChange && page.app.selectedProfile !== null && presetPicker.currentIndex >= 0; onClicked: { page.presetSubmitting = true; page.app.invoke("ApplyPreset", page.app.selectedProfileId, page.presetIds[presetPicker.currentIndex], 0); } }
+                model: page.presetIds.map(function(identifier) { return page.app.state.presets[identifier]; })
+                enabled: page.app.canChange && count > 0
+                Accessible.name: "Sony sound preset"
+                onActivated: function(index) { page.previewPreset(page.presetIds[index]); }
             }
             Rectangle {
                 id: chart
@@ -170,7 +183,7 @@ ColumnLayout {
                 Text { textFormat: Text.PlainText; text: page.equalizerDirty ? "Unsaved equalizer changes" : "Frequency (Hz) · Gain (dB)"; color: page.app.theme.secondaryText; font.pixelSize: 12; Layout.fillWidth: true }
                 ActionButton { theme: page.app.theme; objectName: "equalizerDiscardButton"; text: "Discard"; subtle: true; visible: page.equalizerDirty; enabled: page.app.canChange; onClicked: page.loadEqualizer() }
                 ActionButton { theme: page.app.theme; text: "Reset bands"; subtle: true; enabled: page.app.canChange && page.app.selectedProfile !== null; onClicked: { page.equalizerDraft = [0,0,0,0,0,0,0,0,0,0]; page.equalizerDirty = true; } }
-                ActionButton { theme: page.app.theme; objectName: "equalizerApplyButton"; text: "Apply equalizer"; primary: true; enabled: page.app.canChange && page.equalizerDirty; onClicked: { page.equalizerSubmitting = true; page.app.invoke("SetProfileOptions", page.app.selectedProfileId, JSON.stringify({eq: page.equalizerDraft, eq_enable: true}), 0); } }
+                ActionButton { theme: page.app.theme; objectName: "equalizerApplyButton"; text: "Apply equalizer"; primary: true; enabled: page.app.canChange && page.equalizerDirty; onClicked: page.applyEqualizer() }
             }
         }
     }
