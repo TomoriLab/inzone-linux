@@ -90,6 +90,25 @@ final class AssetExportTests: XCTestCase {
         }
     }
 
+    func testManagedEqualizerExtractionMatchesPinnedOracle() throws {
+        let library = try require("analysis/payload/inzonehub.dll")
+        try withSources { _, _, destination in
+            try AssetExport.equalizerTables(payload: library.deletingLastPathComponent(), destination: destination)
+            let output = destination.appendingPathComponent("sony-eq-tables.json")
+            try assertAssetOracle(output, library: library, contentSHA256: "2ee01b0010f1bfaed36d06f8efe0cd27cddf4a77d17b39bc0e8f473ba4108b59")
+        }
+    }
+
+    func testManagedPresetExtractionMatchesPinnedOracle() throws {
+        let library = try require("analysis/payload/inzonehub.dll")
+        _ = try require("analysis/payload/control.yaml")
+        try withSources { _, _, destination in
+            try AssetExport.presets(payload: library.deletingLastPathComponent(), destination: destination)
+            let output = destination.appendingPathComponent("sony-presets.json")
+            try assertAssetOracle(output, library: library, contentSHA256: "c27758ae07ad59c04311cb3d9043bbf7adf08b33e957eca01474ecf2b3619e06")
+        }
+    }
+
     func testSyntheticEqualizerTablesPreserveShapeGainsAndDecimalValues() throws {
         try withSources { payload, decompiled, destination in
             try write(tableSource().replacingOccurrences(of: "\n", with: "\r\n"), type: AssetExport.equalizerSourceType, in: decompiled)
@@ -173,7 +192,9 @@ final class AssetExportTests: XCTestCase {
 
             XCTAssertEqual(try Data(contentsOf: first), try Data(contentsOf: second))
             let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: first)) as? [String: Any])
-            XCTAssertEqual(value["schema_version"] as? Int, 1)
+            XCTAssertEqual(value["schema_version"] as? Int, 2)
+            XCTAssertEqual((value["decompiler"] as? [String: Any])?["name"] as? String, "ilspycmd")
+            XCTAssertNil(value["extractor"])
             XCTAssertEqual(value["scope"] as? String, "implemented-non-account-features")
             XCTAssertEqual(value["firmware_policy"] as? String, "version-query-and-static-catalog-only")
             let managed = try XCTUnwrap(value["managed_sources"] as? [[String: Any]])
@@ -187,6 +208,41 @@ final class AssetExportTests: XCTestCase {
             let sources = try XCTUnwrap(value["source_artifacts"] as? [[String: Any]])
             XCTAssertEqual(sources.compactMap { $0["file"] as? String }, AssetExport.featurePayloadNames)
         }
+    }
+
+    func testInventoryWithoutDecompiledSourcesRequiresAManagedAssembly() throws {
+        try withSources { payload, _, destination in
+            for name in AssetExport.featurePayloadNames {
+                try Data(("feature source " + name).utf8).write(to: payload.appendingPathComponent(name))
+            }
+            let output = destination.appendingPathComponent("inventory.json")
+            let sentinel = Data("reviewed inventory".utf8)
+            try sentinel.write(to: output)
+            XCTAssertThrowsError(try AssetExport.reverseEngineeringInventory(
+                payload: payload, decompiled: nil, decompilerVersion: nil, destination: output
+            ))
+            XCTAssertEqual(try Data(contentsOf: output), sentinel)
+        }
+    }
+
+    /// The metadata-reader inventory shape, on locally prepared assets.
+    func testInventoryWithoutDecompiledSourcesNamesTheMetadataReader() throws {
+        let payload = repository.appendingPathComponent("analysis/payload")
+        guard FileManager.default.fileExists(atPath: payload.appendingPathComponent("inzonehub.dll").path) else {
+            throw XCTSkip("Run make assets to prepare analysis/payload.")
+        }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("inzone-inventory-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try AssetExport.reverseEngineeringInventory(payload: payload, decompiled: nil, decompilerVersion: nil, destination: output)
+        let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: output)) as? [String: Any])
+        XCTAssertEqual(value["schema_version"] as? Int, 2)
+        XCTAssertNil(value["decompiler"])
+        let extractor = try XCTUnwrap(value["extractor"] as? [String: Any])
+        XCTAssertEqual(extractor["name"] as? String, "inzone-managed-reader")
+        XCTAssertEqual(extractor["version"] as? Int, 1)
+        let managed = try XCTUnwrap(value["managed_sources"] as? [[String: Any]])
+        XCTAssertEqual(managed.compactMap { $0["type"] as? String }, AssetExport.managedSourceTargets.map(\.typeName))
+        XCTAssertTrue(managed.allSatisfy { Set($0.keys) == ["feature_area", "type"] })
     }
 
     func testIncompleteInventoryPreservesExistingOutput() throws {
