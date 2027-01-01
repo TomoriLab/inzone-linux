@@ -2,7 +2,10 @@
 
 `inzonectl` is an Embedded Swift client for the [session D-Bus service](dbus.md).
 Run it as the desktop user. Commands share the GUI's control path. No command
-opens a HID device or takes the headset lock.
+opens a HID device or takes the headset lock. The service maintains a single
+observation stream for the USB dongle. Repeated status calls share its snapshot.
+When a headset write cannot be confirmed, the service reads back the state
+without repeating the write.
 
 ## Getting started
 

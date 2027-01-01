@@ -170,8 +170,13 @@ public struct ControlReply {
 
 public protocol ControlBackend: AnyObject {
     func state() throws -> [String: Any]
+    func hasPendingState() -> Bool
     func query(_ request: ControlRequest) throws -> ControlPayload
     func apply(_ request: ControlRequest) throws -> [String: Any]
+}
+
+extension ControlBackend {
+    public func hasPendingState() -> Bool { false }
 }
 
 /// The D-Bus loop serializes requests before they reach the existing core controllers.
@@ -179,6 +184,11 @@ public final class ControlDispatcher {
     private let backend: any ControlBackend
 
     public init(backend: any ControlBackend) { self.backend = backend }
+
+    public func pendingState() throws -> String? {
+        guard backend.hasPendingState() else { return nil }
+        return try JSONSupport.encode(backend.state(), pretty: false)
+    }
 
     public func dispatch(_ request: ControlRequest) throws -> ControlReply {
         if request.method.isQuery {
@@ -214,11 +224,10 @@ public final class LiveControlBackend: ControlBackend {
     private let runner: any CommandRunning
     private let controller: ProfileController
     private let offline: Bool
+    private let deviceSession: DeviceSession
+    private let stateLock = NSRecursiveLock()
     private var deviceCache = DeviceStatusCache()
-    /// Installed PipeWire and WirePlumber versions do not change while the service runs, so they are
-    /// checked once: nil means not checked yet, `.some(nil)` checked without a problem. Not locked:
-    /// `inzone_dbus_serve` dispatches requests one at a time (see `ControlDispatcher`). Add a lock
-    /// before calling `state()` from more than one thread.
+    // Versions stay constant during a service run. A nested nil records a successful check.
     private var audioStackProblem: String??
 
     public init(
@@ -229,9 +238,16 @@ public final class LiveControlBackend: ControlBackend {
         self.runner = runner
         self.controller = ProfileController(paths: paths, runner: runner, logger: logger, dspDebugLog: dspDebugLog)
         self.offline = offline
+        self.deviceSession = DeviceSession { try InzoneDevice(home: paths.home, lockTimeout: $0) }
+    }
+
+    public func hasPendingState() -> Bool {
+        stateLock.withLock { !offline && deviceSession.takeChange() }
     }
 
     public func state() throws -> [String: Any] {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         let settings = SettingsStore(paths: paths)
         let profiles = try controller.availableProfiles().map { profile -> [String: Any] in
             // Older clients expect a numeric value even when the profile inherits its template.
@@ -281,11 +297,7 @@ public final class LiveControlBackend: ControlBackend {
             state["audio_error"] = "Audio access is disabled in offline mode."
             return state
         }
-        let snapshot = deviceCache.poll {
-            let device = try InzoneDevice(home: paths.home, lockTimeout: 0)
-            defer { device.close() }
-            return try device.snapshot()
-        }
+        let snapshot = deviceCache.poll { try deviceSession.status() }
         state.merge(snapshot) { _, new in new }
         do {
             var levels = try InzoneDevice.hostLevels(runner: runner)
@@ -367,13 +379,10 @@ public final class LiveControlBackend: ControlBackend {
             guard let options = request.options else { throw ControlRequestError.invalid("Profile options are missing.") }
             return ["effect": try controller.changeOptions(request.first, updates: options).rawValue]
         case .setDeviceField:
-            let device: InzoneDevice
-            do { device = try InzoneDevice(home: paths.home) }
-            catch let busy as FileLock.Busy { throw busy }
-            catch { throw ControlOperationError.deviceUnavailable(error.localizedDescription) }
-            defer { device.close() }
-            deviceCache = DeviceStatusCache()
-            try device.setField(request.first, value: request.value)
+            try stateLock.withLock {
+                deviceCache = DeviceStatusCache()
+                try deviceSession.setField(request.first, value: request.value)
+            }
         case .setPlaybackVolume:
             try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
         case .setHostField:

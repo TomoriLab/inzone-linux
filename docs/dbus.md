@@ -27,9 +27,12 @@ The GUI keeps a session-bus subscription to `StateChanged`. It combines pending
 notifications into one refresh after local edits finish. Each call uses its own
 connection with a 90-second reply timeout. The five-second refresh also covers
 watcher changes and connection recovery.
-The service executes requests serially and releases the HID device between
-requests. Device writes wait up to five seconds for the
-device lock. Background reads never wait for the lock.
+The service serializes requests and owns one HID connection. It subscribes
+before reading a snapshot and ignores notifications at or below each event's
+readback revision. A missed notification triggers a fresh snapshot. USB
+disconnects invalidate cached status. Reconnect attempts back off from
+250 ms to 5 seconds. A confirmed wireless disconnect clears the fields while
+keeping the dongle connection available for reconnection.
 
 ## Methods and notifications
 
@@ -77,8 +80,9 @@ must reference a regular file of at most 16 MiB. The service takes a bounded
 copy from offset zero without changing the sender's offset. Input seals are
 optional. The service returns Windows exports in sealed memory files.
 
-Both CLI names use the same service as the GUI. Clients still refresh periodically
-to observe hardware changes and automatic profile switching.
+Both CLI names use the same service as the GUI. Hardware changes also emit
+`StateChanged`. The independent automation watcher is visible through periodic
+`GetState` calls.
 
 ### Accepted values
 
@@ -101,7 +105,7 @@ to observe hardware changes and automatic profile switching.
 | Invalid arguments | `dev.zeroday0619.Error.InvalidRequest` |
 | Lock unavailable before a write | `dev.zeroday0619.Error.Busy` |
 | Device unavailable before a write | `dev.zeroday0619.Error.DeviceUnavailable` |
-| Successful write followed by a failed refresh | `dev.zeroday0619.Error.OutcomeUnknown`. Refresh before taking further action. |
+| Unconfirmed device write or failed refresh after a mutation | `dev.zeroday0619.Error.OutcomeUnknown`. Refresh before taking further action. |
 | Controller failure | `dev.zeroday0619.Error.OperationFailed` with the underlying diagnostic |
 | Malformed method signature | D-Bus rejects the request before dispatch |
 

@@ -199,10 +199,10 @@ The worker subscribes to service changes from the CLI and other clients.
 Notifications trigger one refresh once local operations finish. Periodic reads
 remain enabled for watcher updates and recovery. Background reads do not block editing.
 
-The service releases the HID lock after each request. While an older installation or diagnostic tool
-holds the lock, the desktop can display the last connected status for up to
-15 seconds. A confirmed disconnect clears that status immediately. Device and
-audio errors are separate from saved profile data, so profiles remain available
+The service holds the HID lock while observing the headset. Both command-line
+clients use the same owner. Hardware notifications prompt a refresh, and the
+service discards obsolete reports after a verified write. Device and audio
+errors are separate from profile data, so saved profiles remain available
 when the headset is absent.
 
 When the service name is unavailable, run `make install` in the source tree or

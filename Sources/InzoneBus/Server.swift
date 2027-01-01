@@ -110,6 +110,14 @@ private func stopService(_ number: Int32) {
 public func serve(
     _ handler: inzone_dbus_handler?, _ data: UnsafeMutableRawPointer?, _ errorMessage: StringOutput?
 ) -> Int32 {
+    serveObserving(handler, nil, data, errorMessage)
+}
+
+@c(inzone_dbus_serve_observing)
+public func serveObserving(
+    _ handler: inzone_dbus_handler?, _ pending: inzone_dbus_pending_state?,
+    _ data: UnsafeMutableRawPointer?, _ errorMessage: StringOutput?
+) -> Int32 {
     errorMessage?.pointee = nil
     guard let handler else { return failure(-EINVAL, cString("A request handler is required."), to: errorMessage) }
     var service = ServiceContext(handler: handler, data: data)
@@ -134,8 +142,12 @@ public func serve(
             _ = signal(SIGINT, previousInterrupt)
         }
         while stopping == 0 {
+            if let state = pending?(data) {
+                emitState(bus, state)
+                free(state)
+            }
             status = sd_bus_process(bus, nil)
-            if status == 0 { status = sd_bus_wait(bus, 1_000_000) }
+            if status == 0 { status = sd_bus_wait(bus, pending == nil ? 1_000_000 : 200_000) }
             if status < 0 && status != -EINTR { return failure(status, nil, to: errorMessage) }
         }
         return 0
