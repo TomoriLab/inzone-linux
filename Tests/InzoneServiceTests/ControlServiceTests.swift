@@ -226,7 +226,9 @@ final class ControlServiceTests: XCTestCase {
                  "-I", root.appendingPathComponent("Sources/CInzoneDBus/include").path,
                  "-I", root.appendingPathComponent("Sources/CSystemd").path,
                  "-emit-library", "-lsystemd", "-o", library.path] + sources)
-        try run(["dbus-run-session", "--", "python3", script.path, binary.path, library.path])
+        let config = script.deletingLastPathComponent().appendingPathComponent("private-session.conf")
+        try run(["dbus-run-session", "--config-file=" + config.path, "--", "python3",
+                 script.path, binary.path, library.path])
     }
 
     func testEmbeddedCommandLineClient() throws {

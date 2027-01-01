@@ -124,14 +124,7 @@ if len(sys.argv) == 3:
         empty.mkdir()
         environment = dict(os.environ, HOME=temporary, XDG_DATA_HOME=str(empty), XDG_DATA_DIRS=str(empty),
                            XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".local/state"))
-        # Distributions may add system-wide service directories even when XDG_DATA_DIRS is empty.
-        config = home / "test-bus.conf"
-        config.write_text("""<busconfig>
-          <type>session</type><listen>unix:tmpdir=/tmp</listen>
-          <policy context="default">
-            <allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/>
-          </policy>
-        </busconfig>""")
+        config = Path(__file__).with_name("private-session.conf")
         subprocess.run(["dbus-run-session", "--config-file=" + str(config), "--",
                         sys.executable, __file__, service, client, "private"],
                        env=environment, check=True, timeout=30)
