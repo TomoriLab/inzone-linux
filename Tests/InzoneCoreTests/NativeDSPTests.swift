@@ -186,6 +186,32 @@ final class NativeDSPTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("unchanged".utf8))
     }
 
+    func testDebugLogDoesNotBlockOnFIFOWithoutReader() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fifo = directory.appendingPathComponent("fifo").path
+        try XCTSkipUnless(mkfifo(fifo, 0o600) == 0, "The test filesystem must support named pipes.")
+        XCTAssertEqual(setenv("INZONE_DSP_DEBUG_LOG", fifo, 1), 0)
+        defer { unsetenv("INZONE_DSP_DEBUG_LOG") }
+        let library = try NativeDSPTestLibrary()
+        let pointer = try XCTUnwrap(library.descriptor(4))
+        let descriptor = pointer.pointee
+        // Unblock a regressed writer so the test fails instead of hanging the suite.
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            if done.wait(timeout: .now() + 3) == .timedOut {
+                let reader = Glibc.open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+                if reader >= 0 { _ = Glibc.close(reader) }
+            }
+        }
+        defer { done.signal() }
+        let started = ProcessInfo.processInfo.systemUptime
+        let handle = try XCTUnwrap(try XCTUnwrap(descriptor.instantiate)(pointer, 48_000))
+        try XCTUnwrap(descriptor.cleanup)(handle)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 3)
+    }
+
     func testDebugLogReportsDSPInstanceAndRealtimeCountersAtCleanup() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

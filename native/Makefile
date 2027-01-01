@@ -13,7 +13,7 @@ DSP_COMPILER = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS "$(
 all: $(OUTPUT)
 
 # Only the extra object can require AVX2. Keep the loader and fallback at the target baseline.
-ifneq (,$(filter x86_64-%,$(shell "$(SWIFTC)" -print-target-info | sed -n 's/.*"triple": "\([^"]*\)".*/\1/p')))
+ifneq (,$(filter x86_64-%,$(shell "$(SWIFTC)" -print-target-info | sed -n 's/.*"triple"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')))
 AVX2_OBJECT := $(OUTPUT).avx2.o
 DISPATCH_FLAGS := -D INZONE_AVX2_DISPATCH
 
