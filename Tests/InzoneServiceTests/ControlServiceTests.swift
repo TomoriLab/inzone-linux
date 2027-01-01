@@ -93,6 +93,7 @@ final class ControlServiceTests: XCTestCase {
             return try XCTUnwrap(JSONSupport.decode(Data(text.utf8)) as? [String: Any])
         }
         let initial = try state("GetState")
+        XCTAssertEqual(initial["supports_inactive_edits"] as? Bool, true)
         XCTAssertEqual((initial["profiles"] as? [[String: Any]])?.count, 5)
         XCTAssertEqual((initial["device"] as? [String: Any])?["connected"] as? Bool, false)
         XCTAssertFalse((initial["device_error"] as? String)?.isEmpty ?? true)

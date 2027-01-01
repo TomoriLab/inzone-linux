@@ -41,7 +41,27 @@ ColumnLayout {
                     spacing: 8
                     Label { textFormat: Text.PlainText; text: "Profile"; font.pixelSize: 12 }
                     ChoiceBox {
-                    theme: page.app.theme; id: applicationProfile; objectName: "applicationProfileSelector"; Layout.fillWidth: true; model: page.app.profiles; textRole: "name"; valueRole: "id"; enabled: page.app.canChange; Accessible.name: "Application sound profile" }
+                        theme: page.app.theme
+                        id: applicationProfile
+                        objectName: "applicationProfileSelector"
+                        Layout.fillWidth: true
+                        model: page.app.profiles
+                        textRole: "name"
+                        valueRole: "id"
+                        enabled: page.app.canChange && count > 0
+                        Accessible.name: "Application sound profile"
+                        property string chosenId: ""
+                        function restoreSelection() {
+                            if (chosenId) currentIndex = indexOfValue(chosenId);
+                            else if (count > 0) {
+                                currentIndex = 0;
+                                chosenId = currentValue;
+                            }
+                        }
+                        Component.onCompleted: restoreSelection()
+                        onModelChanged: Qt.callLater(restoreSelection)
+                        onActivated: chosenId = currentValue
+                    }
                 }
                 ColumnLayout {
                     spacing: 8
@@ -49,7 +69,17 @@ ColumnLayout {
                     SpinBox { id: applicationPriority; objectName: "applicationPriorityInput"; from: -1000; to: 1000; value: 0; editable: true; enabled: page.app.canChange; Accessible.name: "Application priority"; Layout.preferredWidth: 130 }
                 }
             }
-            ActionButton { theme: page.app.theme; text: "Save app rule"; primary: true; Layout.alignment: Qt.AlignRight; enabled: page.app.canChange && applicationName.text.trim().length > 0 && applicationProfile.currentIndex >= 0; onClicked: page.app.invoke("BindApplication", applicationName.text.trim(), applicationProfile.currentValue, applicationPriority.value) }
+            ActionButton {
+                theme: page.app.theme
+                text: "Save app rule"
+                primary: true
+                Layout.alignment: Qt.AlignRight
+                enabled: page.app.canChange && applicationName.text.trim().length > 0
+                         && applicationProfile.currentIndex >= 0
+                         && applicationProfile.currentValue === applicationProfile.chosenId
+                onClicked: page.app.invoke("BindApplication", applicationName.text.trim(),
+                                          applicationProfile.chosenId, applicationPriority.value)
+            }
         }
     }
     Surface {

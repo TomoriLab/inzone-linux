@@ -26,7 +26,7 @@ This requirement applies to:
 - SwiftPM, Swift, compiler, linker, Make, and test commands;
 - Git status, diff, lint, and validation commands;
 - reverse-engineering and asset-extraction tools;
-- project CLI and TUI executables;
+- all project executables, including command-line tools;
 - PipeWire, WirePlumber, D-Bus, systemd user-session, and audio diagnostics;
 - USB HID discovery, headset queries, and hardware validation.
 

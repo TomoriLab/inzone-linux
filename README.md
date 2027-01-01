@@ -285,7 +285,7 @@ and profile verification details. CLI commands also copy debug records to standa
 ```sh
 inzone-profile --debug fps
 inzone-profile --debug --set fps drc 2
-INZONE_DEBUG=1 inzone-profile
+INZONE_DEBUG=1 inzone-profile --status
 tail -f ~/.local/state/inzone-linux/debug.log
 ```
 
