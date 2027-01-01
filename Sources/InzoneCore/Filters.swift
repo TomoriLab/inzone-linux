@@ -832,6 +832,16 @@ public enum Personalization {
         allowReplacing: Bool = false,
         cleanupRetiredAfterActivation: Bool = true, activate: () throws -> Void
     ) throws -> PersonalizationImportOutcome {
+        try importInputsOutcome(
+            paths: paths, read: { try (readFile(hki), readFile(ba)) }, allowReplacing: allowReplacing,
+            cleanupRetiredAfterActivation: cleanupRetiredAfterActivation, activate: activate
+        )
+    }
+
+    static func importInputsOutcome(
+        paths: InzonePaths, read: () throws -> (Data, Data), allowReplacing: Bool,
+        cleanupRetiredAfterActivation: Bool = true, activate: () throws -> Void
+    ) throws -> PersonalizationImportOutcome {
         let fileManager = FileManager.default
         let root = paths.shareDirectory
         try FilterPath.ensureDirectory(root)
@@ -856,8 +866,8 @@ public enum Personalization {
             throw InzoneError.message("Personalization asset rollback recovery is required before another import")
         }
         try FilterPath.requireDirectory(root.appendingPathComponent("decoder", isDirectory: true))
-        var raw = try readFile(hki)
-        let model = try readFile(ba)
+        let (input, model) = try read()
+        var raw = input
         if !raw.starts(with: Data("hki2".utf8)), raw.count >= 56,
            raw.subdata(in: 52..<56) == Data("hki2".utf8) {
             raw = Data(raw.dropFirst(52))

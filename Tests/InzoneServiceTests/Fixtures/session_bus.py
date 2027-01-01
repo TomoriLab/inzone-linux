@@ -1,4 +1,4 @@
-"""Exercise the real D-Bus server and C client on an isolated session bus."""
+"""Exercise the real D-Bus server and Embedded Swift client on an isolated session bus."""
 
 import ctypes
 import json
@@ -17,6 +17,35 @@ client.inzone_dbus_call.argtypes = [
 ]
 client.inzone_dbus_call.restype = ctypes.c_int
 client.inzone_dbus_free.argtypes = [ctypes.c_void_p]
+
+
+client.inzone_dbus_call_full.argtypes = [
+    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int, ctypes.c_int,
+    ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
+]
+
+
+def transfer(method, first="", value=0, fd1=-1, fd2=-1, expected_error=None):
+    reply, name, message = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    output = ctypes.c_int(-1)
+    result = client.inzone_dbus_call_full(
+        method.encode(), first.encode(), b"", value, fd1, fd2, ctypes.byref(reply), ctypes.byref(output),
+        ctypes.byref(name), ctypes.byref(message))
+    try:
+        if expected_error:
+            assert result < 0 and name.value and ctypes.string_at(name).decode().endswith(expected_error), method
+            return
+        assert result == 0, ctypes.string_at(message) if message.value else method
+        if output.value >= 0:
+            assert not os.get_inheritable(output.value)
+            return json.loads(os.pread(output.value, 16 * 1024 * 1024, 0))
+        return json.loads(ctypes.string_at(reply))
+    finally:
+        if output.value >= 0:
+            os.close(output.value)
+        for item in (reply, name, message):
+            client.inzone_dbus_free(item)
 
 
 def call(method, first="", second="", value=0):
@@ -93,6 +122,12 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         state = call("CreateProfile", "D-Bus profile", "voice")
         profile = next(profile for profile in state["profiles"] if not profile["built_in"])
         identifier = profile["id"]
+        assert state["result"] == {"id": identifier}
+        clone = call("CloneProfile", identifier, "")
+        clone_id = clone["result"]["id"]
+        assert clone_id != identifier and clone["profiles"][-1]["template"] == "voice"
+        assert "result" not in call("GetState")
+        call("DeleteProfile", clone_id)
         state = call("RenameProfile", identifier, "D-Bus renamed")
         assert state["profiles"][-1]["name"] == "D-Bus renamed"
         state = call("BindApplication", "inzone-test-app", identifier, -7)
@@ -117,6 +152,40 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         rejected("ApplyPreset", "music", "bass_boost", message="offline")
         rejected("SetAutomationEnabled", value=1, message="offline")
         rejected("Unknown", message="Unknown D-Bus method")
+        assert call("ExportSettings") == {}
+        assert call("GetPersonalizationCleanupStatus") == []
+        transfer("ImportSettings", "{}" + " " * 65535, expected_error=".InvalidRequest")
+        transfer("ImportSettings", "{}", expected_error=".OperationFailed")
+        assert transfer("ExportWindowsCollection") == []
+        with tempfile.TemporaryFile() as input_file:
+            fd = input_file.fileno()
+            payload = [{"ProfileName": "From file", "EQPreset": "CUSTOM", "EQGain_1kHz": 3}]
+            input_file.write(json.dumps(payload).encode())
+            input_file.flush()
+            offset = input_file.tell()
+            listed = transfer("ListWindows", fd1=fd)
+            assert listed[0]["index"] == 1 and listed[0]["name"] == "From file"
+            assert os.lseek(fd, 0, os.SEEK_CUR) == offset
+            transfer("ImportWindows", "music", 0, fd, expected_error=".InvalidRequest")
+            transfer("ImportWindows", "music", 1, fd, expected_error=".OperationFailed")
+            transfer("ReplaceWindowsCollection", fd1=fd, expected_error=".OperationFailed")
+            transfer("ImportPersonalization", fd1=fd, fd2=fd, expected_error=".OperationFailed")
+            result = transfer("ImportWindowsCollection", fd1=fd)
+            assert result["result"] == {"imported": 1, "skipped": 0}
+            presets = Path(directory, ".local/share/inzone-linux/assets/sony-presets.json")
+            presets.parent.mkdir(parents=True, exist_ok=True)
+            presets.write_text(json.dumps({"presets": {key: {} for key in state["presets"]}}))
+            exported = transfer("ExportWindows", result["profiles"][-1]["id"])
+            assert exported[0]["EQGain_1kHz"] == 3
+            assert transfer("ExportWindowsCollection")[0]["ProfileName"] == "From file"
+            input_file.truncate(16 * 1024 * 1024 + 1)
+            transfer("ListWindows", fd1=fd, expected_error=".InvalidRequest")
+        read_end, write_end = os.pipe()
+        try:
+            transfer("ListWindows", fd1=read_end, expected_error=".InvalidRequest")
+        finally:
+            os.close(read_end)
+            os.close(write_end)
         malformed = subprocess.run([
             "busctl", "--user", "call", "dev.zeroday0619",
             "/dev/zeroday0619", "dev.zeroday0619.Control1",
@@ -124,7 +193,7 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         ], capture_output=True, text=True)
         assert malformed.returncode != 0
         assert not Path(directory, ".config/wireplumber").exists()
-        print("D-Bus integration passed: introspection, C client signatures, profile CRUD, rules, validation, and offline isolation.")
+        print("D-Bus integration passed: introspection, Embedded Swift client signatures, profile CRUD, rules, validation, and offline isolation.")
     finally:
         service.terminate()
         stdout, stderr = service.communicate(timeout=5)

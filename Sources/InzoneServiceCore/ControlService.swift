@@ -15,6 +15,51 @@ public enum ControlMethod: String, CaseIterable {
     case bindApplication = "BindApplication"
     case removeApplication = "RemoveApplication"
     case setAutomationEnabled = "SetAutomationEnabled"
+    case cloneProfile = "CloneProfile"
+    case importSettings = "ImportSettings"
+    case exportSettings = "ExportSettings"
+    case listWindows = "ListWindows"
+    case importWindows = "ImportWindows"
+    case exportWindows = "ExportWindows"
+    case importWindowsCollection = "ImportWindowsCollection"
+    case replaceWindowsCollection = "ReplaceWindowsCollection"
+    case exportWindowsCollection = "ExportWindowsCollection"
+    case importPersonalization = "ImportPersonalization"
+    case resetPersonalization = "ResetPersonalization"
+    case retryPersonalizationCleanup = "RetryPersonalizationCleanup"
+    case getPersonalizationCleanupStatus = "GetPersonalizationCleanupStatus"
+
+    var isQuery: Bool {
+        switch self {
+        case .getState, .exportSettings, .listWindows, .exportWindows, .exportWindowsCollection,
+             .getPersonalizationCleanupStatus:
+            true
+        case .activateProfile, .setProfileOptions, .setDeviceField, .setHostField, .setPlaybackVolume,
+             .createProfile, .cloneProfile, .renameProfile, .deleteProfile, .applyPreset, .bindApplication,
+             .removeApplication, .setAutomationEnabled, .importSettings, .importWindows, .importWindowsCollection,
+             .replaceWindowsCollection, .importPersonalization, .resetPersonalization, .retryPersonalizationCleanup:
+            false
+        }
+    }
+
+    var inputCount: Int {
+        switch self {
+        case .listWindows, .importWindows, .importWindowsCollection, .replaceWindowsCollection: 1
+        case .importPersonalization: 2
+        default: 0
+        }
+    }
+}
+
+public enum ControlOperationError: LocalizedError {
+    case deviceUnavailable(String)
+    case outcomeUnknown(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .deviceUnavailable(let message), .outcomeUnknown(let message): message
+        }
+    }
 }
 
 public enum ControlRequestError: Error, LocalizedError {
@@ -33,19 +78,39 @@ public struct ControlRequest {
     public let second: String
     public let value: Int
     public let options: [String: Any]?
+    public let inputs: [Data]
 
-    public init(method: String, first: String = "", second: String = "", value: Int = 0) throws {
+    public init(
+        method: String, first: String = "", second: String = "", value: Int = 0, inputs: [Data] = []
+    ) throws {
         guard let method = ControlMethod(rawValue: method) else {
             throw ControlRequestError.invalid("Unknown control method: \(method)")
         }
-        guard first.utf8.count <= 4096, second.utf8.count <= 65536 else {
+        guard inputs.count == method.inputCount, inputs.allSatisfy({ $0.count <= 16 * 1024 * 1024 }) else {
+            throw ControlRequestError.invalid("Incorrect number or size of file inputs.")
+        }
+        self.inputs = inputs
+        guard first.utf8.count <= (method == .importSettings ? 65536 : 4096), second.utf8.count <= 65536 else {
             throw ControlRequestError.invalid("Control arguments exceed the size limit.")
         }
         var options: [String: Any]?
         switch method {
-        case .getState:
+        case .getState, .exportSettings, .exportWindowsCollection, .getPersonalizationCleanupStatus,
+             .resetPersonalization, .retryPersonalizationCleanup, .listWindows,
+             .importWindowsCollection, .replaceWindowsCollection:
             guard first.isEmpty, second.isEmpty, value == 0 else {
-                throw ControlRequestError.invalid("GetState does not accept arguments.")
+                throw ControlRequestError.invalid("\(method.rawValue) does not accept string or integer arguments.")
+            }
+        case .importSettings:
+            do { _ = try SettingsStore(paths: InzonePaths()).decode(Data(first.utf8)) }
+            catch { throw ControlRequestError.invalid(error.localizedDescription) }
+        case .importWindows:
+            guard !first.isEmpty, (1...256).contains(value) else {
+                throw ControlRequestError.invalid("A profile and a one-based Windows index are required.")
+            }
+        case .importPersonalization:
+            guard (0...1).contains(value) else {
+                throw ControlRequestError.invalid("Replacement must be a boolean.")
             }
         case .setProfileOptions:
             guard !first.isEmpty else { throw ControlRequestError.invalid("A profile identifier is required.") }
@@ -82,7 +147,7 @@ public struct ControlRequest {
             guard !first.isEmpty, !second.isEmpty else {
                 throw ControlRequestError.invalid("Two nonempty string arguments are required.")
             }
-        case .activateProfile, .deleteProfile, .removeApplication:
+        case .activateProfile, .deleteProfile, .removeApplication, .cloneProfile, .exportWindows:
             guard !first.isEmpty else { throw ControlRequestError.invalid("A nonempty argument is required.") }
         }
         self.method = method
@@ -93,9 +158,20 @@ public struct ControlRequest {
     }
 }
 
+public enum ControlPayload {
+    case json(String)
+    case file(Data)
+}
+
+public struct ControlReply {
+    public let payload: ControlPayload
+    public let signal: String?
+}
+
 public protocol ControlBackend: AnyObject {
     func state() throws -> [String: Any]
-    func apply(_ request: ControlRequest) throws
+    func query(_ request: ControlRequest) throws -> ControlPayload
+    func apply(_ request: ControlRequest) throws -> [String: Any]
 }
 
 /// The D-Bus loop serializes requests before they reach the existing core controllers.
@@ -104,10 +180,32 @@ public final class ControlDispatcher {
 
     public init(backend: any ControlBackend) { self.backend = backend }
 
+    public func dispatch(_ request: ControlRequest) throws -> ControlReply {
+        if request.method.isQuery {
+            let payload = try request.method == .getState
+                ? ControlPayload.json(JSONSupport.encode(backend.state(), pretty: false))
+                : backend.query(request)
+            return ControlReply(payload: payload, signal: nil)
+        }
+        let result = try backend.apply(request)
+        do {
+            var state = try backend.state()
+            let signal = try JSONSupport.encode(state, pretty: false)
+            if result.isEmpty { return ControlReply(payload: .json(signal), signal: signal) }
+            state["result"] = result
+            return ControlReply(payload: .json(try JSONSupport.encode(state, pretty: false)), signal: signal)
+        } catch {
+            // A mutation has committed. A busy refresh must not invite a second write.
+            throw ControlOperationError.outcomeUnknown("Change completed but refresh failed: \(error.localizedDescription)")
+        }
+    }
+
     public func handle(method: String, first: String = "", second: String = "", value: Int = 0) throws -> String {
         let request = try ControlRequest(method: method, first: first, second: second, value: value)
-        if request.method != .getState { try backend.apply(request) }
-        return try JSONSupport.encode(backend.state(), pretty: false)
+        guard case .json(let value) = try dispatch(request).payload else {
+            throw ControlRequestError.invalid("This method returns a file descriptor.")
+        }
+        return value
     }
 }
 
@@ -123,10 +221,13 @@ public final class LiveControlBackend: ControlBackend {
     /// before calling `state()` from more than one thread.
     private var audioStackProblem: String??
 
-    public init(paths: InzonePaths = InzonePaths(), runner: any CommandRunning = SystemCommandRunner(), offline: Bool = false) {
+    public init(
+        paths: InzonePaths = InzonePaths(), runner: any CommandRunning = SystemCommandRunner(),
+        offline: Bool = false, logger: any DiagnosticLogging = DisabledDiagnosticLogger(), dspDebugLog: URL? = nil
+    ) {
         self.paths = paths
         self.runner = runner
-        self.controller = ProfileController(paths: paths, runner: runner)
+        self.controller = ProfileController(paths: paths, runner: runner, logger: logger, dspDebugLog: dspDebugLog)
         self.offline = offline
     }
 
@@ -203,13 +304,40 @@ public final class LiveControlBackend: ControlBackend {
         return state
     }
 
-    public func apply(_ request: ControlRequest) throws {
+    public func query(_ request: ControlRequest) throws -> ControlPayload {
+        let presets = SonyPresets(paths: paths)
+        switch request.method {
+        case .exportSettings:
+            let settings = SettingsStore(paths: paths)
+            let result = try settings.encode(settings.load())
+            guard result.utf8.count <= 65536 else { throw InzoneError.message("Settings exceed 64 KiB.") }
+            return .json(result)
+        case .listWindows:
+            let profiles = try presets.decodeWindows(request.inputs[0])
+            let rows = profiles.enumerated().map { index, item -> [String: Any] in
+                ["index": index + 1, "name": item.name, "surround": item.surround, "options": item.options]
+            }
+            return .json(try JSONSupport.encode(rows, pretty: false))
+        case .exportWindows:
+            return .file(try presets.encodeWindows(profile: request.first))
+        case .exportWindowsCollection:
+            return .file(try presets.encodeWindowsCollection(SoundProfileStore(paths: paths).load()))
+        case .getPersonalizationCleanupStatus:
+            return .json(try JSONSupport.encode(controller.personalizationCleanupPending(), pretty: false))
+        default:
+            throw ControlRequestError.invalid("Expected a read-only control method.")
+        }
+    }
+
+    public func apply(_ request: ControlRequest) throws -> [String: Any] {
         let automation = AutomationStore(paths: paths)
         switch request.method {
-        case .getState:
-            break
         case .createProfile:
-            _ = try controller.createProfile(name: request.first, basedOn: request.second)
+            let profile = try controller.createProfile(name: request.first, basedOn: request.second)
+            return ["id": profile.identifier]
+        case .cloneProfile:
+            let profile = try controller.cloneProfile(request.first, name: request.second.isEmpty ? nil : request.second)
+            return ["id": profile.identifier]
         case .renameProfile:
             try controller.renameProfile(request.first, to: request.second)
         case .deleteProfile:
@@ -218,33 +346,71 @@ public final class LiveControlBackend: ControlBackend {
             try automation.edit(app: request.first, profile: request.second, priority: request.value)
         case .removeApplication:
             try automation.edit(app: request.first, profile: nil)
-        case .activateProfile, .setProfileOptions, .setDeviceField, .setHostField, .setPlaybackVolume, .applyPreset, .setAutomationEnabled:
+        case .importWindowsCollection:
+            let result = try controller.importWindowsCollection(request.inputs[0], mode: .append)
+            return ["imported": result.importedCount, "skipped": result.skippedCount]
+        default:
             guard !offline else {
                 throw InzoneError.message("This operation requires hardware and audio access. Restart the service without --offline.")
             }
-            switch request.method {
-            case .activateProfile:
-                try controller.activate(request.first)
-            case .setProfileOptions:
-                guard let options = request.options else { throw ControlRequestError.invalid("Profile options are missing.") }
-                try controller.changeOptions(request.first, updates: options)
-            case .setDeviceField:
-                let device = try InzoneDevice(home: paths.home)
-                defer { device.close() }
-                // A later poll must never reuse a snapshot that predates a write.
-                deviceCache = DeviceStatusCache()
-                try device.setField(request.first, value: request.value)
-            case .setPlaybackVolume:
-                try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
-            case .setHostField:
-                try InzoneDevice.setHostField(request.first, value: request.value, runner: runner)
-            case .applyPreset:
-                try controller.changeOptions(request.first, updates: SonyPresets(paths: paths).preset(request.second))
-            case .setAutomationEnabled:
-                try automation.service(request.value == 1 ? "enable" : "disable", runner: runner)
-            default:
-                break
-            }
+            return try applyLive(request)
         }
+        return [:]
+    }
+
+    private func applyLive(_ request: ControlRequest) throws -> [String: Any] {
+        let presets = SonyPresets(paths: paths)
+        switch request.method {
+        case .activateProfile:
+            try controller.activate(request.first)
+        case .setProfileOptions:
+            guard let options = request.options else { throw ControlRequestError.invalid("Profile options are missing.") }
+            return ["effect": try controller.changeOptions(request.first, updates: options).rawValue]
+        case .setDeviceField:
+            let device: InzoneDevice
+            do { device = try InzoneDevice(home: paths.home) }
+            catch let busy as FileLock.Busy { throw busy }
+            catch { throw ControlOperationError.deviceUnavailable(error.localizedDescription) }
+            defer { device.close() }
+            deviceCache = DeviceStatusCache()
+            try device.setField(request.first, value: request.value)
+        case .setPlaybackVolume:
+            try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
+        case .setHostField:
+            try InzoneDevice.setHostField(request.first, value: request.value, runner: runner)
+        case .applyPreset:
+            let options = try presets.preset(request.second)
+            return ["effect": try controller.changeOptions(request.first, updates: options).rawValue]
+        case .setAutomationEnabled:
+            try AutomationStore(paths: paths).service(request.value == 1 ? "enable" : "disable", runner: runner)
+        case .importSettings:
+            try controller.importSettings(Data(request.first.utf8))
+        case .importWindows:
+            let items = try presets.decodeWindows(request.inputs[0])
+            guard request.value <= items.count else {
+                throw ControlRequestError.invalid("The Windows profile index is outside the available range.")
+            }
+            let item = items[request.value - 1]
+            guard item.surround == (try SettingsStore(paths: paths).resolvedProfile(request.first)).isSurround else {
+                throw ControlRequestError.invalid("Windows Surround must match the destination profile's spatial processing.")
+            }
+            return ["effect": try controller.changeOptions(request.first, updates: item.options).rawValue]
+        case .replaceWindowsCollection:
+            let result = try controller.importWindowsCollection(request.inputs[0], mode: .replace)
+            return ["imported": result.importedCount, "skipped": result.skippedCount]
+        case .importPersonalization:
+            let outcome = try controller.importPersonalizationResult(
+                hki: request.inputs[0], ba: request.inputs[1], allowReplacing: request.value == 1
+            )
+            return ["cleanup_pending": outcome.cleanupPending]
+        case .resetPersonalization:
+            let outcome = try controller.resetPersonalizationResult()
+            return ["removed": outcome.removed, "cleanup_pending": outcome.cleanupPending]
+        case .retryPersonalizationCleanup:
+            return ["cleanup_pending": try controller.retryPersonalizationCleanup()]
+        default:
+            throw ControlRequestError.invalid("Expected a control mutation.")
+        }
+        return [:]
     }
 }

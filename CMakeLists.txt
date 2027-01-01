@@ -63,9 +63,21 @@ if(Qt6Core_VERSION VERSION_GREATER_EQUAL 6.12)
     target_sources(QtBridgeCpp PRIVATE "${patched_builder}")
 endif()
 
-add_library(InzoneDBus STATIC Sources/CInzoneDBus/InzoneDBus.c)
-target_include_directories(InzoneDBus PUBLIC Sources/CInzoneDBus/include)
-target_link_libraries(InzoneDBus PUBLIC PkgConfig::SYSTEMD)
+file(GLOB INZONE_BUS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Sources/InzoneBus/*.swift")
+function(inzone_add_bus target kind)
+    add_library(${target} ${kind} ${INZONE_BUS_SOURCES})
+    target_include_directories(${target} PUBLIC Sources/CInzoneDBus/include PRIVATE Sources/CSystemd)
+    target_link_libraries(${target} PUBLIC PkgConfig::SYSTEMD)
+    # The host already provides a Swift runtime. The transport needs no runtime of its own.
+    target_compile_options(${target} PRIVATE -parse-as-library -O -whole-module-optimization
+        -enable-experimental-feature Embedded -enforce-exclusivity=unchecked -Xllvm -link-embedded-runtime=false)
+    if(kind STREQUAL "SHARED")
+        target_link_options(${target} PRIVATE -enable-experimental-feature Embedded -Xlinker --no-undefined)
+    endif()
+    set_target_properties(${target} PROPERTIES Swift_LANGUAGE_VERSION 6)
+endfunction()
+inzone_add_bus(InzoneDBus STATIC)
+set_target_properties(InzoneDBus PROPERTIES OUTPUT_NAME InzoneBusEmbedded)
 
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 find_program(INZONE_WAYLAND_SCANNER wayland-scanner REQUIRED)
@@ -122,11 +134,12 @@ set(INZONE_NATIVE_MAKE_ARGUMENTS "" CACHE STRING "Additional native DSP make arg
 set(INZONE_PROFILE_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-profile")
 set(INZONE_TOOLS_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-tools")
 file(GLOB_RECURSE INZONE_COMMAND_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Sources/*.swift"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneDBus/*" "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CLADSPA/*")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneDBus/*" "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CSystemd/*"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CLADSPA/*")
 add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}"
     COMMAND "${CMAKE_COMMAND}" -E env
         --unset=CC --unset=CXX --unset=LD --unset=AR --unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS
-        "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
+        "SWIFTC=${CMAKE_Swift_COMPILER}" "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
         --scratch-path "${INZONE_SWIFTPM_SCRATCH_PATH}" --configuration release
         --static-swift-stdlib --disable-automatic-resolution ${INZONE_SWIFTPM_FLAGS}
     DEPENDS ${INZONE_COMMAND_SOURCES} Package.swift
@@ -204,10 +217,8 @@ if(BUILD_TESTING)
     target_include_directories(inzone-gui-tests PRIVATE Sources/CInzoneGuiRuntime)
     target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
 
-    # The integration fixture loads the same C client API used by the Swift GUI.
-    add_library(InzoneDBusTestClient SHARED Sources/CInzoneDBus/InzoneDBus.c)
-    target_include_directories(InzoneDBusTestClient PRIVATE Sources/CInzoneDBus/include)
-    target_link_libraries(InzoneDBusTestClient PRIVATE PkgConfig::SYSTEMD)
+    # Exercise the same Embedded Swift transport through its exported ABI.
+    inzone_add_bus(InzoneDBusTestClient SHARED)
 
     set(INZONE_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/test-home")
     file(MAKE_DIRECTORY "${INZONE_TEST_HOME}")
