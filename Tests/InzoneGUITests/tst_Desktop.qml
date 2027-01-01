@@ -60,8 +60,7 @@ TestCase {
                 device_fields: [{name: "anc", label: "Noise control", values: [0,1,2], labels: ["Off","Noise cancelling","Ambient sound"]},
                                 {name: "ambient_level", label: "Ambient level", values: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20], labels: []},
                                 {name: "voice_focus", label: "Voice focus", values: [0,1], labels: ["Off","On"]}],
-                playback_sink: "inzone.sony-downmix",
-                host_levels: {playback_volume: 38, game_volume: 60, chat_volume: 50, mic_volume: 70, mic_mute: false},
+                host_levels: {game_volume: 60, chat_volume: 50, mic_volume: 70, mic_mute: false},
                 presets: {flat: "Flat"}, automation: {enabled: false, rules: []}};
     }
     function verifyRendered(item) {
@@ -846,7 +845,14 @@ TestCase {
         mockBackend.busy = false;
         compare(choice.currentIndex, 0);
     }
+    function setPlaybackFixture() {
+        var state = fixture();
+        state.playback_sink = "inzone.sony-downmix";
+        state.host_levels.playback_volume = 38;
+        mockBackend.stateJSON = JSON.stringify(state);
+    }
     function test_pendingPlaybackChangeDoesNotFollowProfileSwitch() {
+        setPlaybackFixture();
         var volume = control("hostVolume_playback_volume");
         compare(volume.value, 38);
         compare(control("hostVolume_game_volume").value, 60);
@@ -861,6 +867,7 @@ TestCase {
         compare(volume.value, 20);
     }
     function test_playbackChangeIncludesExpectedSink() {
+        setPlaybackFixture();
         var volume = control("hostVolume_playback_volume");
         revealControl(volume);
         mouseClick(volume, volume.width * 0.55, volume.height / 2);
