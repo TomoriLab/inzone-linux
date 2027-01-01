@@ -7,6 +7,7 @@ final class PulseStreamParkingTests: XCTestCase {
         let runner = ParkingRunner()
         let parking = try XCTUnwrap(PulseStreamParking.park(runner: runner))
 
+        XCTAssertEqual(runner.parkingProperties, ["sink_properties=state.restore-props=false"])
         XCTAssertEqual(runner.inputs[101]?.sink, 50)
         XCTAssertEqual(runner.inputs[102]?.sink, 50)
         XCTAssertEqual(runner.inputs[105]?.sink, 50)
@@ -62,6 +63,7 @@ final class PulseStreamParkingTests: XCTestCase {
             105: (sink: 11, client: "505"),
         ]
         var loadedModules = 0
+        var parkingProperties: [String] = []
         var unloadedModules: [String] = []
 
         func run(_ arguments: [String], input: Data?, timeout: TimeInterval) throws -> String {
@@ -76,7 +78,8 @@ final class PulseStreamParkingTests: XCTestCase {
                     "\($0.key)\t\($0.value.sink)\t\($0.value.client)\tPipeWire\n"
                 }.joined()
             }
-            if arguments.count == 4, arguments.prefix(3) == ["pactl", "load-module", "module-null-sink"] {
+            if arguments.count >= 4, arguments.prefix(3) == ["pactl", "load-module", "module-null-sink"] {
+                parkingProperties = Array(arguments.dropFirst(4))
                 loadedModules += 1
                 sinks[50] = String(arguments[3].dropFirst("sink_name=".count))
                 return "900\n"

@@ -55,6 +55,7 @@ final class PulseStreamParking {
         let sinkName = "inzone_h9_ii_park_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let output = try runner.run([
             "pactl", "load-module", "module-null-sink", "sink_name=\(sinkName)",
+            "sink_properties=state.restore-props=false",
         ], input: nil, timeout: 10)
         let moduleIdentifier = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Int(moduleIdentifier) != nil else {
