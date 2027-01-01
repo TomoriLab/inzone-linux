@@ -105,7 +105,9 @@ add_library(InzoneGuiRuntime STATIC
 set_target_properties(InzoneGuiRuntime PROPERTIES AUTOMOC ON OUTPUT_NAME InzoneQtRuntime)
 target_include_directories(InzoneGuiRuntime PUBLIC Sources/CInzoneGuiRuntime/include)
 target_compile_definitions(InzoneGuiRuntime PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
-target_link_libraries(InzoneGuiRuntime PRIVATE Qt6::GuiPrivate Qt6::Quick InzoneWayland)
+# CMake 3.30 infers a nonexistent Swift module if the C++ archive links
+# a Swift library. Link the embedded bindings at the executable boundary.
+target_link_libraries(InzoneGuiRuntime PRIVATE Qt6::GuiPrivate Qt6::Quick PkgConfig::WAYLAND_CLIENT)
 qt_add_resources(InzoneGuiRuntime inzone_icons
     PREFIX "/inzone"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/gui"
@@ -114,7 +116,7 @@ qt_add_resources(InzoneGuiRuntime inzone_icons
 
 add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift
     Sources/InzoneGUI/DesktopSystemRepair.swift Sources/InzoneToolsCore/SetupDirectories.swift)
-target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime)
+target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime InzoneWayland)
 target_compile_options(inzone-gui PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 set_target_properties(inzone-gui PROPERTIES
     Swift_LANGUAGE_VERSION 6
@@ -223,7 +225,7 @@ if(BUILD_TESTING)
     )
     target_compile_definitions(inzone-gui-tests PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
     target_include_directories(inzone-gui-tests PRIVATE Sources/CInzoneGuiRuntime)
-    target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
+    target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime InzoneWayland Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
 
     # Exercise the same Embedded Swift transport through its exported ABI.
     inzone_add_bus(InzoneDBusTestClient SHARED)
