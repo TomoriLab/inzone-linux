@@ -1,6 +1,7 @@
 import CInzoneDBus
 import Foundation
 import Glibc
+import InzoneCore
 import InzoneServiceCore
 
 private func handleRequest(
@@ -19,6 +20,7 @@ private func handleRequest(
         return response?.pointee == nil ? 2 : 0
     } catch {
         errorMessage?.pointee = strdup(error.localizedDescription)
+        if let busy = error as? FileLock.Busy, busy.name == "device.lock" { return 3 }
         return error is ControlRequestError ? 1 : 2
     }
 }

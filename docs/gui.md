@@ -191,8 +191,9 @@ the Qt event loop. A QML timer publishes completed results on the GUI thread
 because Qt Bridge's Linux event loop does not run Swift's main dispatch queue.
 Background reads do not block editing.
 
-The service opens and closes the HID device for each request. Releasing the
-exclusive device lock between requests preserves CLI access. Device and
+The service releases the HID lock after each request. While a CLI command
+holds the lock, the desktop can display the last connected status for up to
+15 seconds. A confirmed disconnect clears that status immediately. Device and
 audio errors are separate from saved profile data, so profiles remain available
 when the headset is absent.
 

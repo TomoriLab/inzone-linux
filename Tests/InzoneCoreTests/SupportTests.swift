@@ -4,6 +4,42 @@ import XCTest
 @testable import InzoneCore
 
 final class SupportTests: XCTestCase {
+    func testFileLockDistinguishesImmediateAndBoundedContention() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("device.lock")
+        let owner = try FileLock(url: url)
+        try withExtendedLifetime(owner) {
+            for timeout in [0.0, 0.06] {
+                let start = ProcessInfo.processInfo.systemUptime
+                XCTAssertThrowsError(try FileLock(url: url, waitTimeout: timeout)) { error in
+                    XCTAssertEqual((error as? FileLock.Busy)?.name, "device.lock")
+                    XCTAssertEqual((error as? FileLock.Busy)?.timeout, timeout)
+                }
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                XCTAssertGreaterThanOrEqual(elapsed, timeout)
+                XCTAssertLessThan(elapsed, 1)
+            }
+            XCTAssertThrowsError(try FileLock(url: dir)) { XCTAssertFalse($0 is FileLock.Busy) }
+        }
+    }
+
+    func testFileLockSucceedsAfterRelease() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("device.lock")
+        let ready = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            guard let owner = try? FileLock(url: url) else { return }
+            withExtendedLifetime(owner) {
+                ready.signal()
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+        XCTAssertEqual(ready.wait(timeout: .now() + 2), .success)
+        XCTAssertNoThrow(try FileLock(url: url, waitTimeout: 1))
+    }
+
     func testCommandPreservesArgumentsAndInput() throws {
         let runner = SystemCommandRunner()
         let text = "A user's file\n$(exit 99)"

@@ -14,7 +14,7 @@ let package = Package(
         .target(name: "InzoneCore"),
         .target(name: "CInzoneDBus", linkerSettings: [.linkedLibrary("systemd")]),
         .target(name: "InzoneServiceCore", dependencies: ["InzoneCore"]),
-        .executableTarget(name: "InzoneService", dependencies: ["InzoneServiceCore", "CInzoneDBus"]),
+        .executableTarget(name: "InzoneService", dependencies: ["InzoneCore", "InzoneServiceCore", "CInzoneDBus"]),
         .testTarget(name: "InzoneServiceTests", dependencies: ["InzoneServiceCore", "InzoneCore", "CInzoneDBus"], resources: [.copy("Fixtures")]),
         .target(name: "InzoneToolsCore", dependencies: ["InzoneCore"]),
         .target(name: "InzoneDiagnostics", dependencies: ["InzoneCore", "CLADSPA"]),

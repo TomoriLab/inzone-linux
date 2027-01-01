@@ -24,7 +24,8 @@ service is required. D-Bus introspection is available at the object path.
 
 The GUI opens a separate connection for each call with a 90-second reply timeout.
 The service executes requests serially and releases the HID device between
-requests, preserving direct CLI access.
+requests. Device writes and direct CLI access wait up to five seconds for the
+device lock. Background reads never wait for the lock.
 
 ## Methods and notifications
 
@@ -68,6 +69,7 @@ do not emit this service's signal.
 | Condition | Result |
 | --- | --- |
 | Invalid arguments | `dev.zeroday0619.Error.InvalidRequest` |
+| Lock unavailable before a device write | `dev.zeroday0619.Error.Busy` |
 | Controller failure | `dev.zeroday0619.Error.OperationFailed` with the underlying diagnostic |
 | Malformed method signature | D-Bus rejects the request before dispatch |
 
@@ -84,6 +86,7 @@ previous state and display the diagnostic.
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `presets` | Object mapping Sony preset identifiers to display names |
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
+| `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
 | `host_levels` | Available host volume and mute values |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |

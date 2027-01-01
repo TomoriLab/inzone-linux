@@ -1,7 +1,7 @@
 import CInzoneDBus
 import Foundation
 import InzoneCore
-import InzoneServiceCore
+@testable import InzoneServiceCore
 import XCTest
 
 private final class RecordingBackend: ControlBackend {
@@ -16,6 +16,35 @@ private final class RecordingBackend: ControlBackend {
 }
 
 final class ControlServiceTests: XCTestCase {
+    func testBusyPollOnlyReusesRecentConnectedSnapshots() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("device.lock")
+        let owner = try FileLock(url: url)
+        defer { withExtendedLifetime(owner) {} }
+        func busy() throws -> [String: Any] {
+            _ = try FileLock(url: url)
+            XCTFail("Expected the lock to be held.")
+            return [:]
+        }
+        var cache = DeviceStatusCache()
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+        let live = cache.poll(now: { 0 }) { ["connected": true] }
+        XCTAssertEqual(live["device_stale"] as? Bool, false)
+        let stale = cache.poll(now: { 14.5 }, read: busy)
+        XCTAssertEqual((stale["device"] as? [String: Bool])?["connected"], true)
+        XCTAssertEqual(stale["device_stale"] as? Bool, true)
+        XCTAssertEqual(stale["device_age_ms"] as? Int, 14500)
+        XCTAssertNotNil(cache.poll(now: { 15 }, read: busy)["device_error"])
+        _ = cache.poll { ["connected": true] }
+        _ = cache.poll { ["connected": false] }
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+        _ = cache.poll { ["connected": true] }
+        let failed = cache.poll { throw InzoneError.message("Transport failure") }
+        XCTAssertEqual(failed["device_error"] as? String, "Transport failure")
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+    }
+
     func testGetStateDoesNotApplyAnOperation() throws {
         let backend = RecordingBackend()
         let result = try ControlDispatcher(backend: backend).handle(method: "GetState")
