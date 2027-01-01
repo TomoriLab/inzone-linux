@@ -52,6 +52,11 @@ Qt Wayland runtime. Both conditions cause startup to fail.
 
 ## Runtime behavior
 
+The build generates Embedded Swift interface metadata from the checked-in XML
+for both blur protocols. Qt delivers native surface lifecycle changes to the
+Swift client. It binds the compositor interfaces and releases effects when
+the surface changes.
+
 The window requests compositor blur through the Wayland background effect
 protocol. Earlier Plasma releases expose the KWin blur protocol. When the
 compositor supplies neither effect, the desktop remains visible through the
