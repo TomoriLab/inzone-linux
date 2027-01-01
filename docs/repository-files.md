@@ -60,7 +60,7 @@ execute tests before installation.
 | `make fetch` | Download `INZONEHub_Setup_1.0.21.0.exe` and verify its size and SHA-256 |
 | `make assets` | Prepare filters and EQ tables, the retained payload set, and the analysis inventory |
 | `make native-build` | Compile `Sources/InzoneDSP/` as the Embedded Swift LADSPA plugin `native/inzone_dsp.so` |
-| `make swift-build` | Build the CLI, setup utility, and service with a statically linked Swift runtime |
+| `make swift-build` | Build the Embedded Swift CLI and the remaining commands with a statically linked Swift runtime |
 | `make swift-test` | Build the DSP plugin and run Swift tests without preparing Sony assets; asset-dependent tests may skip |
 | `make check` or `make test` | Prepare assets, build, and run Swift tests without installing |
 | `make gui-build`, `make gui-test`, `make gui-install` | Build, test, or install the optional Qt desktop; see [GUI documentation](gui.md) |

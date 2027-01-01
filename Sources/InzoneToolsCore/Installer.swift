@@ -311,7 +311,7 @@ public struct Installer {
 
     private func companionExecutables(beside binary: URL) throws -> [String: Data] {
         var files: [String: Data] = [:]
-        for name in ["inzone-tools", "inzone-service"] {
+        for name in ["inzonectl", "inzone-tools", "inzone-service"] {
             let source = binary.deletingLastPathComponent().appendingPathComponent(name)
             guard isFile(source), manager.isExecutableFile(atPath: source.path) else {
                 throw InzoneError.message("Missing \(name) beside the CLI. Run make swift-build.")

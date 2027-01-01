@@ -5,6 +5,7 @@ SWIFTC ?= $(if $(findstring /,$(SWIFT)),$(dir $(SWIFT))swiftc,swiftc)
 SWIFT_FLAGS ?=
 SWIFT_CONFIGURATION ?= release
 SWIFT_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-profile
+SWIFT_CTL_BINARY ?= $(dir $(SWIFT_BINARY))inzonectl
 SWIFT_TOOLS_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-tools
 INSTALL_HOME ?= $(HOME)
 FETCH_FLAGS ?=
@@ -43,6 +44,7 @@ native-build: check-user
 swift-build: check-user
 	$(SWIFT_ENV) "$(SWIFT)" build -c "$(SWIFT_CONFIGURATION)" --static-swift-stdlib $(SWIFT_FLAGS)
 	@test -x "$(SWIFT_BINARY)" || { printf '%s\n' 'The built executable was not found; set SWIFT_BINARY for custom output paths.' >&2; exit 1; }
+	@test -x "$(SWIFT_CTL_BINARY)" || { printf '%s\n' 'Missing inzonectl beside inzone-profile.' >&2; exit 1; }
 	@test -x "$(SWIFT_TOOLS_BINARY)" || { printf '%s\n' 'The built tools executable was not found; set SWIFT_TOOLS_BINARY for custom output paths.' >&2; exit 1; }
 
 swift-test: native-build
@@ -75,7 +77,7 @@ gui-wayland-test:
 	ctest --test-dir "$(GUI_BUILD_DIRECTORY)" --output-on-failure -L wayland
 
 gui-install: gui-build
-	@for tool in inzone-profile inzone-tools inzone-service; do \
+	@for tool in inzonectl inzone-profile inzone-tools inzone-service; do \
 		test -x "$(INSTALL_HOME)/.local/bin/$$tool" || { printf '%s\n' 'Run make install before make gui-install.' >&2; exit 1; }; \
 	done
 	"$(CMAKE)" --install "$(GUI_BUILD_DIRECTORY)"
@@ -94,7 +96,7 @@ help:
 		'make fetch           Download and verify the pinned installer only.' \
 		'make assets          Download and extract the required runtime assets.' \
 		'make native-build    Build the LADSPA DSP plugin with Embedded Swift.' \
-		'make swift-build     Build the CLI, tools and service with a statically linked Swift runtime.' \
+		'make swift-build     Build inzonectl, the compatibility CLI, tools and service.' \
 		'make swift-test      Run Swift unit tests without preparing vendor assets.' \
 		'make build           Prepare assets and build the Swift executables and DSP plugin.' \
 		'make check / test    Prepare assets, build, and run Swift tests without installing.' \
@@ -109,7 +111,7 @@ help:
 		'Tools: SWIFT_TOOLS_BINARY=.build/release/inzone-tools' \
 		'DSP: SWIFTC=swiftc, SWIFT_DSP_FLAGS=-O -whole-module-optimization' \
 		'Offline assets: make assets FETCH_FLAGS=--offline (requires prepared Swift packages and extraction tools)' \
-		'Runtime: native Swift executable at $$INSTALL_HOME/.local/bin/inzone-profile.' \
+		'Runtime: Embedded Swift CLI at $$INSTALL_HOME/.local/bin/inzonectl.' \
 		'Configs: profile templates, WirePlumber rules, systemd user units, and udev rules.' \
 		'Reinstall: back up existing files, refresh templates, and preserve user state and legacy installed files.' \
 		'Run make without sudo; install writes user files first and requests administrator privileges only for fixed system paths.'

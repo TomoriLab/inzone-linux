@@ -18,7 +18,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
-EXECUTABLES = ("inzone-profile", "inzone-tools", "inzone-service", "inzone-gui")
+EXECUTABLES = ("inzonectl", "inzone-profile", "inzone-tools", "inzone-service", "inzone-gui")
 PROPRIETARY_SUFFIXES = {".exe", ".dll", ".hki", ".ba"}
 SECRET_DIRECTORIES = {".git", ".ssh", ".aws", ".gnupg", ".codex"}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".jks"}
@@ -249,6 +249,9 @@ def check_elf_paths(root: Path) -> int:
                 resolved = (path.parent / value.removeprefix("$ORIGIN").lstrip("/")).resolve()
                 require(resolved.is_relative_to(root), f"ELF runtime path escapes the package: {path.relative_to(root)}")
         for dependency in re.findall(r"\(NEEDED\).*\[([^]]+)\]", dynamic):
+            if path == root / "usr/bin/inzonectl":
+                require(not dependency.startswith(("libswift", "libFoundation", "libQt")),
+                        f"Unexpected runtime for the Embedded Swift CLI: {dependency}")
             require("/" not in dependency, f"Absolute ELF dependency in {path.relative_to(root)}: {dependency}")
         count += 1
     require(count >= len(EXECUTABLES) + 1, "Application or DSP ELF files are missing")

@@ -1,6 +1,6 @@
 # Session D-Bus control API
 
-Use `inzone-service` to access the Swift profile and headset controllers over the
+Use [inzonectl](inzonectl.md) or the GUI to access the Swift profile and headset controllers over the
 user session bus. The GUI uses this API through asynchronous calls.
 
 | Component | Identifier |

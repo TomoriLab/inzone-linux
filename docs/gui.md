@@ -74,6 +74,7 @@ sd-bus library.
 | --- | --- |
 | `bin/inzone-gui` | Swift Qt desktop executable |
 | `bin/inzone-service` | Swift D-Bus service |
+| `bin/inzonectl` | Embedded Swift D-Bus command-line client |
 | `bin/inzone-tools`, `bin/inzone-profile` | User setup and profile commands |
 | `share/inzone-linux/setup/` | Configuration templates, installer hashes and DSP plugin |
 | `share/inzone-linux/gui/` | QML screens and components |

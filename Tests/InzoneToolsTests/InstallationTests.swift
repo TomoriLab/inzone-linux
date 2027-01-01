@@ -171,7 +171,8 @@ final class InstallationTests: XCTestCase {
         guard let path = ["/usr/bin/printf", "/bin/printf"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw XCTSkip("The installation fixture requires a printf executable.")
         }
-        for target in [fixture.binary, fixture.directory.appendingPathComponent("inzone-tools"),
+        for target in [fixture.binary, fixture.directory.appendingPathComponent("inzonectl"),
+                       fixture.directory.appendingPathComponent("inzone-tools"),
                        fixture.directory.appendingPathComponent("inzone-service")] {
             try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: target)
         }
@@ -183,7 +184,7 @@ final class InstallationTests: XCTestCase {
             try installFixtureExecutable(fixture)
             try installUser(fixture)
             let prefix = fixture.home.appendingPathComponent(".local")
-            for name in ["inzone-profile", "inzone-tools", "inzone-service"] {
+            for name in ["inzonectl", "inzone-profile", "inzone-tools", "inzone-service"] {
                 XCTAssertTrue(FileManager.default.isExecutableFile(atPath: prefix.appendingPathComponent("bin/" + name).path))
             }
             let activation = try String(contentsOf: prefix.appendingPathComponent(
@@ -1043,7 +1044,7 @@ final class InstallationTests: XCTestCase {
                 XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(".local/share/inzone-linux/\(name)").path))
             }
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: executable.deletingLastPathComponent().path).sorted(),
-                           ["inzone-profile", "inzone-service", "inzone-tools"])
+                           ["inzone-profile", "inzone-service", "inzone-tools", "inzonectl"])
             XCTAssertEqual(try String(contentsOf: unrelated, encoding: .utf8), "unrelated user configuration\n")
             let homeOwner = try FileManager.default.attributesOfItem(atPath: fixture.home.path)[.ownerAccountID] as? NSNumber
             let executableOwner = attributes[.ownerAccountID] as? NSNumber
@@ -1399,7 +1400,7 @@ final class InstallationTests: XCTestCase {
         try fixture { fixture in
             let source = URL(fileURLWithPath: path)
             try FileManager.default.copyItem(at: source, to: fixture.binary)
-            for name in ["inzone-tools", "inzone-service"] {
+            for name in ["inzonectl", "inzone-tools", "inzone-service"] {
                 try FileManager.default.copyItem(at: source.deletingLastPathComponent().appendingPathComponent(name),
                                                  to: fixture.directory.appendingPathComponent(name))
             }
