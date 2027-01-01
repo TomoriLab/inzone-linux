@@ -32,11 +32,15 @@ final class InstallationTests: XCTestCase {
     private final class InvocationRunner: CommandRunning, @unchecked Sendable {
         private let lock = NSLock()
         private var storedInvocations: [[String]] = []
+        let failOn: String?
+
+        init(failOn: String? = nil) { self.failOn = failOn }
 
         var invocations: [[String]] { lock.withLock { storedInvocations } }
 
         func run(_ arguments: [String], input: Data?, timeout: TimeInterval) throws -> String {
             lock.withLock { storedInvocations.append(arguments) }
+            if let failOn, arguments.contains(failOn) { throw InzoneError.message("Simulated failure for " + failOn) }
             return ""
         }
     }
@@ -177,6 +181,14 @@ final class InstallationTests: XCTestCase {
         }
     }
 
+    func testActivationCommandKeepsPathInOneServiceEntry() {
+        let file = URL(fileURLWithPath: "/tmp/user's $HOME\\folder\nExec=ignored\tspace/.local/bin/inzone-service")
+        let command = Installer.activationCommand(file)
+        XCTAssertFalse(command.contains("\n"))
+        XCTAssertFalse(command.contains("\t"))
+        XCTAssertEqual(command, #"'/tmp/user'\\''s $HOME\\folder\nExec=ignored\tspace/.local/bin/inzone-service'"#)
+    }
+
     func testBaseInstallIncludesControlServiceWithoutEnablingIt() throws {
         try requireAssets()
         try fixture { fixture in
@@ -195,7 +207,7 @@ final class InstallationTests: XCTestCase {
                 "share/systemd/user/inzone-control.service"
             ), encoding: .utf8)
             XCTAssertTrue(unit.contains("BusName=dev.zeroday0619"))
-            XCTAssertTrue(unit.contains("/.local/bin/inzone-service"))
+            XCTAssertTrue(unit.contains(#"ExecStart=:"%h/.local/bin/inzone-service""#))
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(
                 ".config/systemd/user/default.target.wants/inzone-control.service"
             ).path))
@@ -203,6 +215,90 @@ final class InstallationTests: XCTestCase {
                 XCTAssertTrue(FileManager.default.fileExists(atPath: prefix.appendingPathComponent(
                     "share/inzone-linux/setup/" + name
                 ).path))
+            }
+            let paths = InzonePaths(home: fixture.home)
+            try Installer(
+                options: InstallOptions(
+                    repository: prefix.appendingPathComponent("share/inzone-linux/setup"), home: fixture.home,
+                    binary: prefix.appendingPathComponent("bin/inzone-tools"),
+                    payload: root.appendingPathComponent("analysis/payload"), expectedPluginSHA256: try pluginDigest(),
+                    installExecutable: false, assetsDirectory: root.appendingPathComponent("assets")
+                ), effectiveUserID: Glibc.geteuid()
+            ).run()
+            let filter = try String(contentsOf: fixture.home.appendingPathComponent(
+                ".config/systemd/user/inzone-filter-chain.service"
+            ), encoding: .utf8)
+            XCTAssertTrue(filter.contains("%h/.local/bin/inzone-tools"))
+            let plugin = try JSONSupport.decode(Data(contentsOf: paths.assetsDirectory.appendingPathComponent(
+                "plugin.json"
+            ))) as? [String: String]
+            XCTAssertEqual(plugin?["name"], "inzone_dsp_" + String(try pluginDigest().prefix(16)))
+        }
+    }
+
+    func testSwitchToPackageRetiresGeneratedActivationAndPreservesCustomFiles() throws {
+        try requireAssets()
+        for customized in [false, true] {
+            try fixture { fixture in
+                try installFixtureExecutable(fixture)
+                try installUser(fixture)
+                let activation = ".local/share/dbus-1/services/dev.zeroday0619.service"
+                let unit = ".local/share/systemd/user/inzone-control.service"
+                let files = [activation, unit].map { fixture.home.appendingPathComponent($0) }
+                let original = try files.map { try Data(contentsOf: $0) }
+                let settings = InstallOptions(
+                    repository: root, home: fixture.home, binary: fixture.directory.appendingPathComponent("inzone-tools"),
+                    expectedPluginSHA256: try pluginDigest(), installExecutable: false
+                )
+                let setup = Installer(options: settings, effectiveUserID: Glibc.geteuid())
+                if customized {
+                    let custom = original[1] + Data("# Customized unit\n".utf8)
+                    try custom.write(to: files[1])
+                    XCTAssertThrowsError(try setup.run()) {
+                        XCTAssertTrue($0.localizedDescription.contains("inzone-control.service"))
+                    }
+                    XCTAssertEqual(try Data(contentsOf: files[0]), original[0])
+                    XCTAssertEqual(try Data(contentsOf: files[1]), custom)
+                } else {
+                    try setup.run()
+                    for file in files { XCTAssertFalse(FileManager.default.fileExists(atPath: file.path)) }
+                    let backups = try FileManager.default.contentsOfDirectory(
+                        at: fixture.home.appendingPathComponent(".local/state/inzone-linux/backups"),
+                        includingPropertiesForKeys: nil
+                    )
+                    for (index, path) in [activation, unit].enumerated() {
+                        XCTAssertTrue(backups.contains { (try? Data(contentsOf: $0.appendingPathComponent(path))) == original[index] })
+                    }
+                }
+            }
+        }
+    }
+
+    func testDesktopInstallRequiresCurrentActivationFiles() throws {
+        try requireAssets()
+        try fixture { fixture in
+            let install = {
+                try self.runProcess(
+                    URL(fileURLWithPath: "/usr/bin/make"),
+                    ["-o", "gui-build", "gui-install", "CMAKE=/usr/bin/true", "INSTALL_HOME=" + fixture.home.path],
+                    currentDirectory: self.root
+                )
+            }
+            try installFixtureExecutable(fixture)
+            try installUser(fixture)
+            let first = try install()
+            XCTAssertEqual(first.status, 0, first.output)
+            let share = fixture.home.appendingPathComponent(".local/share")
+            for relative in ["inzone-linux/setup/configs/control-api-version",
+                             "dbus-1/services/dev.zeroday0619.service", "systemd/user/inzone-control.service"] {
+                let file = share.appendingPathComponent(relative)
+                let contents = try? Data(contentsOf: file)
+                if relative.hasSuffix("version") { try Data("old".utf8).write(to: file) }
+                else { try FileManager.default.removeItem(at: file) }
+                let stale = try install()
+                XCTAssertNotEqual(stale.status, 0)
+                XCTAssertTrue(stale.output.contains("Run make install"), stale.output)
+                try contents?.write(to: file)
             }
         }
     }
@@ -835,7 +931,7 @@ final class InstallationTests: XCTestCase {
                 """
                 #!/bin/sh
                 printf '%s\\0' "$0" "$@" >> "$INZONE_INSTALL_LOG"
-                test "$#" -eq 7 || exit 64
+                test "$#" -eq 11 || exit 64
                 test "$1" = "install-all" || exit 64
                 test "$2" = "--home" && test "$3" = "$INZONE_HOME" || exit 64
                 test "$4" = "--repository" && test "$5" = "$INZONE_REPOSITORY" || exit 64
@@ -853,6 +949,7 @@ final class InstallationTests: XCTestCase {
             let makeArguments = [
                 "-o", "build", "install", "SWIFT_TOOLS_BINARY=\(tool.path)",
                 "SWIFT_BINARY=\(fixture.binary.path)", "INSTALL_HOME=\(fixture.home.path)",
+                "SWIFT_SERVICE_BINARY=\(fixture.directory.path)/service path",
             ]
             let result = try runProcess(
                 URL(fileURLWithPath: "/usr/bin/make"), makeArguments,
@@ -865,6 +962,7 @@ final class InstallationTests: XCTestCase {
             XCTAssertEqual(arguments, [
                 tool.path, "install-all", "--home", fixture.home.path,
                 "--repository", root.path, "--binary", fixture.binary.path,
+                "--tools-binary", tool.path, "--service-binary", fixture.directory.path + "/service path",
             ])
 
             try write("", to: log)
@@ -1079,6 +1177,73 @@ final class InstallationTests: XCTestCase {
                 ), encoding: .utf8),
                 legacy
             )
+        }
+    }
+
+    func testLegacyMigrationRetriesOnlyAnUnfinishedAudioRestart() throws {
+        try requireAssets()
+        try fixture { fixture in
+            try installFixtureExecutable(fixture)
+            let paths = InzonePaths(home: fixture.home)
+            let marker = InstalledServices.migrationMarker(paths)
+            try write("libpipewire-module-filter-chain", to: paths.legacyDSPProfile)
+            try installUser(fixture)
+            let failedAudio = InvocationRunner(failOn: "pipewire.service")
+            XCTAssertThrowsError(try InstalledServices.refresh(paths: paths, runner: failedAudio))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+            try installUser(fixture)
+            let failedControl = InvocationRunner(failOn: "inzone-control.service")
+            XCTAssertThrowsError(try InstalledServices.refresh(paths: paths, runner: failedControl))
+            XCTAssertEqual(failedControl.invocations.map { $0[2] }, ["daemon-reload", "restart", "try-restart"])
+            XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+            let success = InvocationRunner()
+            try InstalledServices.refresh(paths: paths, runner: success)
+            XCTAssertEqual(success.invocations.map { $0[2] }, ["daemon-reload", "try-restart"])
+        }
+    }
+
+    func testFailedPackageTransitionRestoresBothActivationFiles() throws {
+        try requireAssets()
+        try fixture { fixture in
+            try installFixtureExecutable(fixture)
+            try installUser(fixture)
+            let overrides = ["dbus-1/services/dev.zeroday0619.service", "systemd/user/inzone-control.service"]
+                .map { fixture.home.appendingPathComponent(".local/share/" + $0) }
+            let original = try overrides.map { try Data(contentsOf: $0) }
+            // Reject an unreadable old fragment after the activation files have moved.
+            let fragment = InzonePaths(home: fixture.home).legacyDSPProfile
+            try AtomicFile.write(Data([0xff]), to: fragment)
+            let options = InstallOptions(
+                repository: root, home: fixture.home, binary: fixture.directory.appendingPathComponent("inzone-tools"),
+                expectedPluginSHA256: try pluginDigest(), installExecutable: false
+            )
+            XCTAssertThrowsError(try Installer(options: options, effectiveUserID: Glibc.geteuid()).run())
+            XCTAssertEqual(try overrides.map { try Data(contentsOf: $0) }, original)
+            XCTAssertEqual(try Data(contentsOf: fragment), Data([0xff]))
+        }
+    }
+
+    func testUserInstallationHonorsExplicitCompanionPaths() throws {
+        try requireAssets()
+        try fixture { fixture in
+            try installFixtureExecutable(fixture)
+            let bin = fixture.directory.appendingPathComponent("other tools")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            var binaries: [String: URL] = [:]
+            for name in ["inzone-tools", "inzone-service"] {
+                let destination = bin.appendingPathComponent(name)
+                try FileManager.default.moveItem(at: fixture.directory.appendingPathComponent(name), to: destination)
+                binaries[name] = destination
+            }
+            let options = InstallOptions(
+                repository: root, home: fixture.home, binary: fixture.binary,
+                expectedPluginSHA256: try pluginDigest(), companionBinaries: binaries
+            )
+            try Installer(options: options, effectiveUserID: Glibc.geteuid()).run()
+            for (name, file) in binaries {
+                let installed = fixture.home.appendingPathComponent(".local/bin/" + name)
+                XCTAssertEqual(try Data(contentsOf: installed), try Data(contentsOf: file))
+            }
         }
     }
 

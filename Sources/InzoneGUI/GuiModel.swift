@@ -21,8 +21,16 @@ private final class DesktopWorker: @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [DesktopReply] = []
 
-    func submit(_ request: DesktopRequest) {
+    func submit(_ request: DesktopRequest, supportsInactiveEdits: Bool) {
         queue.async { [self] in
+            if (request.method == "SetProfileOptions" || request.method == "ApplyPreset") && !supportsInactiveEdits {
+                let reply = DesktopReply(
+                    method: request.method, state: nil,
+                    error: "The running service switches profiles on edit. Update it and run systemctl --user try-restart inzone-control.service."
+                )
+                lock.withLock { replies.append(reply) }
+                return
+            }
             var response: UnsafeMutablePointer<CChar>?
             var errorMessage: UnsafeMutablePointer<CChar>?
             var errorName: UnsafeMutablePointer<CChar>?
@@ -81,6 +89,7 @@ public final class GuiModel {
     private let systemRepair = DesktopSystemRepair()
     private let worker = DesktopWorker()
     private var connectionError = false
+    private var supportsInactiveEdits = false
 
     public init() {}
 
@@ -189,6 +198,7 @@ public final class GuiModel {
             connectionError = true
             return
         }
+        supportsInactiveEdits = object["supports_inactive_edits"] as? Bool == true
         stateJSON = state
         connected = true
         if connectionError {
@@ -208,6 +218,9 @@ public final class GuiModel {
         } else {
             busy = true
         }
-        worker.submit(DesktopRequest(method: method, first: first, second: second, value: value))
+        worker.submit(
+            DesktopRequest(method: method, first: first, second: second, value: value),
+            supportsInactiveEdits: supportsInactiveEdits
+        )
     }
 }

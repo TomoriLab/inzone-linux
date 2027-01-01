@@ -186,7 +186,7 @@ struct InzoneCommand {
             guard profile.surround == (try settings.resolvedProfile(arguments[1])).isSurround else {
                 throw InzoneError.message("Windows Surround must match the destination profile's spatial processing.")
             }
-            try controller.changeOptions(arguments[1], updates: profile.options)
+            try controller.changeOptions(arguments[1], updates: profile.importUpdates)
             print("Imported Windows profile \(index).")
         case "--windows-export":
             try count(arguments, [3], usage: "--windows-export PROFILE FILE.json")
