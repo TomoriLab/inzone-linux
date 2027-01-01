@@ -90,7 +90,10 @@ final class PulseStreamParking {
     }
 
     func finish(defaultSink: String) throws {
-        let sinks = try Self.listSinks(runner: runner)
+        try finish(defaultSink: defaultSink, sinks: Self.listSinks(runner: runner))
+    }
+
+    private func finish(defaultSink: String, sinks: [Int: String]) throws {
         guard let defaultIdentifier = sinks.first(where: { $0.value == defaultSink })?.key else {
             throw InzoneError.message("The playback sink is unavailable after profile switching: \(defaultSink).")
         }
@@ -107,8 +110,29 @@ final class PulseStreamParking {
         _ = try runner.run(["pactl", "unload-module", moduleIdentifier], input: nil, timeout: 10)
     }
 
-    func restoreOriginalRouting() throws {
-        try finish(defaultSink: previousDefaultSink)
+    func restoreOriginalRouting(defaultSink: String? = nil) throws {
+        let target = defaultSink ?? previousDefaultSink
+        // WirePlumber can publish the default before pinned outputs such as Chat.
+        // Give all original routes one shared deadline before falling back.
+        let required = Set(inputs.map(\.originalSink)).union([target])
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        var sinks = try Self.listSinks(runner: runner)
+        while !required.isSubset(of: sinks.values), ProcessInfo.processInfo.systemUptime < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+            sinks = try Self.listSinks(runner: runner)
+        }
+        if sinks.values.contains(target) {
+            try finish(defaultSink: target, sinks: sinks)
+        } else {
+            // The requested card mode may have failed to return. Use the
+            // session's live default only if it is a real, available output.
+            let fallback = try runner.run(["pactl", "get-default-sink"])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !fallback.hasPrefix("inzone_h9_ii_park_"), sinks.values.contains(fallback) else {
+                throw InzoneError.message("No playback output is available to release parked streams.")
+            }
+            try finish(defaultSink: fallback, sinks: sinks)
+        }
     }
 
     private func move(_ identifier: Int, to sink: String, sinkIdentifier: Int) throws {

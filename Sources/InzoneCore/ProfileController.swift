@@ -481,7 +481,7 @@ public final class ProfileController: Sendable {
         let wirePlumberConfiguration: String
         let pipeWireConfiguration: String
         let defaultSink: String
-        var cardProfileToRestore: String?
+        let cardProfileToRestore: String?
     }
 
     private func checkCardProfile(_ mode: String?, allowChange: Bool) throws {
@@ -510,9 +510,10 @@ public final class ProfileController: Sendable {
         let wasConnected = before.connected
         let previousDefault = try runner.run(["pactl", "get-default-sink"])
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        var previousState = AppliedProfileState(
+        let previousState = AppliedProfileState(
             wirePlumberConfiguration: previous, pipeWireConfiguration: previousDSP,
-            defaultSink: previousDefault
+            defaultSink: previousDefault,
+            cardProfileToRestore: allowCardChange ? before.cardProfile : nil
         )
         capturePrevious?(previousState)
         let template = try String(contentsOf: candidate, encoding: .utf8)
@@ -559,9 +560,7 @@ public final class ProfileController: Sendable {
                 dspDebugEnvironmentSet = false
             }
             if wasConnected {
-                try verifyConnectedProfile(
-                    identifier, allowCardChange: allowCardChange, previousState: &previousState
-                )
+                try verifyConnectedProfile(identifier, previousMode: previousState.cardProfileToRestore)
             }
             if let parkedStreams {
                 let selectedSink = try runner.run(["pactl", "get-default-sink"])
@@ -571,17 +570,18 @@ public final class ProfileController: Sendable {
             return previousState
         } catch {
             let activationError = error
-            do {
-                try parkedStreams?.parkAgain()
-                if restartAttempted {
-                    try restore(previousState)
-                } else {
-                    try writeActive(wirePlumber: previous, pipeWire: previousDSP)
-                }
-                try parkedStreams?.finish(defaultSink: previousDefault)
-            } catch let restorationError {
-                throw rollbackError(original: activationError, restoration: restorationError)
-            }
+            // A failed card or default-sink restore must not skip stream recovery.
+            try completeRollback(original: activationError, actions: [
+                { try parkedStreams?.parkAgain() },
+                {
+                    if restartAttempted {
+                        try self.restore(previousState)
+                    } else {
+                        try self.writeActive(wirePlumber: previous, pipeWire: previousDSP)
+                    }
+                },
+                { try parkedStreams?.restoreOriginalRouting() },
+            ])
             throw activationError
         }
     }
@@ -593,10 +593,10 @@ public final class ProfileController: Sendable {
             try restartAudioServices()
             // The old output may exist only in the previous card profile.
             if let mode = state.cardProfileToRestore {
-                try setCardProfile(mode)
+                try restoreCardProfile(mode)
             }
             try restoreDefaultSink(state.defaultSink)
-            try parkedStreams?.finish(defaultSink: state.defaultSink)
+            try parkedStreams?.restoreOriginalRouting(defaultSink: state.defaultSink)
         } catch {
             let restorationError = error
             do {
@@ -607,6 +607,25 @@ public final class ProfileController: Sendable {
             }
             throw restorationError
         }
+    }
+
+    private func restoreCardProfile(_ mode: String) throws {
+        // pactl can be ready before WirePlumber registers the card. Do not
+        // repeat an acknowledged change while waiting for the profile to settle.
+        var requested = false
+        for attempt in 1...40 {
+            if !requested {
+                do {
+                    _ = try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl", "set-card-profile", Self.card, mode])
+                    requested = true
+                } catch let error as CommandError where !error.timedOut && error.output.contains("No such entity") {
+                    if attempt == 40 { throw error }
+                }
+            }
+            if requested, try snapshot().cardProfile == mode { return }
+            if attempt < 40 { Thread.sleep(forTimeInterval: 0.25) }
+        }
+        throw InzoneError.message("Timed out restoring the H9 II card profile \(mode).")
     }
 
     private func restoreDefaultSink(_ defaultSink: String) throws {
@@ -647,9 +666,7 @@ public final class ProfileController: Sendable {
         _ = try runner.run(["pactl", "set-card-profile", Self.card, mode])
     }
 
-    private func verifyConnectedProfile(
-        _ name: String, allowCardChange: Bool, previousState: inout AppliedProfileState
-    ) throws {
+    private func verifyConnectedProfile(_ name: String, previousMode: String?) throws {
         let profile = name == "restore" ? nil : try SettingsStore(paths: paths).resolvedProfile(name)
         let template = profile?.templateProfile ?? "restore"
         let chatFrames = [
@@ -674,19 +691,28 @@ public final class ProfileController: Sendable {
             "profile verification started: profile=\(name); template=\(template); "
                 + "game_latency=\(gameFrames)/48000; chat_latency=\(chatFrames)/48000"
         )
-        for attempt in 1...40 {
+        var requestedMode = false
+        var cardChecks = 0
+        var attempt = 0
+        while attempt < 40 {
             let current = try snapshot()
             if let mode = current.cardProfile, mode != Self.cardProfile {
-                // WirePlumber can publish the stored mode several times while nodes settle.
-                if previousState.cardProfileToRestore == nil {
-                    try checkCardProfile(mode, allowChange: allowCardChange)
-                    previousState.cardProfileToRestore = mode
+                // A newly registered card can briefly report off or another
+                // transient mode. Never turn on a disabled card or force an
+                // automatic switch. Reserve the full node wait for the graph.
+                cardChecks += 1
+                if let previousMode, !requestedMode, mode != "off",
+                   previousMode != Self.cardProfile || cardChecks > 3 {
                     try setCardProfile(Self.cardProfile)
+                    requestedMode = true
                 }
-                lastDiagnostic = "waiting for Game/Chat, card profile is \(mode)"
+                guard cardChecks < 40 else {
+                    throw InzoneError.message("Timed out waiting for Game/Chat. The H9 II card profile is \(mode).")
+                }
                 Thread.sleep(forTimeInterval: 0.1)
                 continue
             }
+            attempt += 1
             let nodes = current.nodes
             outputs = nodes.filter { $0.name == Self.game || $0.name == Self.chat }
             let names = Set(nodes.map(\.name))

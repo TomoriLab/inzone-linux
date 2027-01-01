@@ -194,7 +194,8 @@ final class ProfileControllerTests: XCTestCase {
             .silence(target: ProfileController.chat),
             .output(["pw-cli", "enum-params", "12", "Props"], "eq0: Gain"),
             .output(restart),
-            .output(["pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["/usr/bin/env", "LC_ALL=C", "pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["pw-dump"], stored),
             .output(["pactl", "set-default-sink", originalSink]),
         ])
         let controller = ProfileController(paths: fixture.paths, runner: runner)
@@ -216,12 +217,83 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
             .failure(["pw-dump"]),
             .output(restart),
-            .output(["pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["/usr/bin/env", "LC_ALL=C", "pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["pw-dump"], stored),
             .output(["pactl", "set-default-sink", originalSink]),
         ])
         let controller = ProfileController(paths: fixture.paths, runner: runner)
         XCTAssertThrowsError(try controller.activate("music"))
         XCTAssertEqual(try controller.status(), "balanced")
+        runner.assertFinished()
+    }
+
+    func testRollbackUsesPreRestartModeAndWaitsForCardRegistration() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let sink = "alsa_output.usb-Sony_INZONE_H9_II-00.pro-output-0"
+        let restoreCard = ["/usr/bin/env", "LC_ALL=C", "pactl", "set-card-profile", ProfileController.card, "pro-audio"]
+        let runner = ScriptedRunner([
+            .output(["pw-dump"], try cardSnapshot("pro-audio")),
+            .output(["pactl", "get-default-sink"], sink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], try cardSnapshot("output:stereo-chat")),
+            .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
+            .failure(["pw-dump"]),
+            .output(restart), Step(arguments: restoreCard, output: "Failure: No such entity", fails: true),
+            .output(restoreCard), .output(["pw-dump"], try cardSnapshot("output:stereo-chat")),
+            .output(["pw-dump"], try cardSnapshot("pro-audio")),
+            .output(["pactl", "set-default-sink", sink]),
+        ])
+        let controller = ProfileController(paths: fixture.paths, runner: runner)
+        XCTAssertThrowsError(try controller.activate("voice")) { error in
+            XCTAssertFalse(error.localizedDescription.contains("Rollback also failed"))
+        }
+        XCTAssertEqual(try controller.status(), "balanced")
+        runner.assertFinished()
+    }
+
+    func testTemporaryOffAfterRestartDoesNotForceTheCardOrAbort() throws {
+        for automatic in [false, true] {
+            let fixture = try Fixture()
+            defer { fixture.remove() }
+            let runner = ScriptedRunner([
+                .output(["pw-dump"], try cardSnapshot(ProfileController.cardProfile)),
+                .output(["pactl", "get-default-sink"], previousSink),
+                .output(restart), .output(active),
+                .output(["pw-dump"], try cardSnapshot("off")),
+                .output(["pw-dump"], try cardSnapshot("pro-audio")),
+                .output(["pw-dump"], try nodes(latency: 256)),
+                .output(["pactl", "set-default-sink", ProfileController.chat]),
+                .silence(target: ProfileController.chat),
+                .output(["pw-cli", "enum-params", "12", "Props"], "eq0: Gain"),
+            ])
+            try ProfileController(paths: fixture.paths, runner: runner)
+                .activate("voice", automatic: automatic, autoToken: "")
+            runner.assertFinished()
+        }
+    }
+
+    func testSlowCardTransitionPreservesNodeReadinessBudget() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let stored = try cardSnapshot("pro-audio")
+        var steps: [Step] = [
+            .output(["pw-dump"], stored),
+            .output(["pactl", "get-default-sink"], previousSink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], stored),
+            .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
+        ]
+        steps += Array(repeating: .output(["pw-dump"], stored), count: 35)
+        steps += Array(repeating: .output(["pw-dump"], try cardSnapshot(ProfileController.cardProfile)), count: 5)
+        steps += [
+            .output(["pw-dump"], try nodes(latency: 256)),
+            .output(["pactl", "set-default-sink", ProfileController.chat]),
+            .silence(target: ProfileController.chat),
+            .output(["pw-cli", "enum-params", "12", "Props"], "eq0: Gain"),
+        ]
+        let runner = ScriptedRunner(steps)
+        try ProfileController(paths: fixture.paths, runner: runner).activate("voice")
         runner.assertFinished()
     }
 
@@ -1471,7 +1543,8 @@ final class ProfileControllerTests: XCTestCase {
             XCTAssertEqual(input, step.input)
             XCTAssertEqual(timeout, step.timeout)
             if step.fails {
-                throw CommandError(arguments: arguments, status: 1, output: "simulated command failure", timedOut: step.timedOut)
+                let message = step.output.isEmpty ? "simulated command failure" : step.output
+                throw CommandError(arguments: arguments, status: 1, output: message, timedOut: step.timedOut)
             }
             return step.output
         }

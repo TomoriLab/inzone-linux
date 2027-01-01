@@ -54,6 +54,32 @@ final class PulseStreamParkingTests: XCTestCase {
         XCTAssertEqual(runner.inputs[201]?.sink, 60)
     }
 
+    func testRollbackWaitsForPinnedChatAfterTheDefaultHasReturned() throws {
+        let runner = ParkingRunner()
+        runner.inputs[106] = (sink: 30, client: "506")
+        let parking = try XCTUnwrap(PulseStreamParking.park(runner: runner))
+        runner.sinks.removeValue(forKey: 30)
+        runner.chatDelay = 2
+
+        try parking.restoreOriginalRouting()
+
+        XCTAssertEqual(runner.inputs[101]?.sink, 10)
+        XCTAssertEqual(runner.inputs[106]?.sink, 30)
+        XCTAssertEqual(runner.unloadedModules, ["900"])
+    }
+
+    func testFailedRestoreReleasesStreamsToAnAvailableDefault() throws {
+        let runner = ParkingRunner()
+        let parking = try XCTUnwrap(PulseStreamParking.park(runner: runner))
+        runner.sinks.removeValue(forKey: 10)
+        runner.defaultSink = ProfileController.game
+        try parking.restoreOriginalRouting()
+        XCTAssertEqual(runner.inputs[101]?.sink, 20)
+        XCTAssertEqual(runner.inputs[105]?.sink, 11)
+        XCTAssertNil(runner.sinks[50])
+        XCTAssertEqual(runner.unloadedModules, ["900"])
+    }
+
     func testNoManagedApplicationStreamDoesNotCreateParkingSink() throws {
         let runner = ParkingRunner()
         runner.inputs = [103: (sink: 40, client: "503"), 104: (sink: 20, client: "-")]
@@ -74,15 +100,21 @@ final class PulseStreamParkingTests: XCTestCase {
             103: (sink: 40, client: "503"), 104: (sink: 20, client: "-"),
             105: (sink: 11, client: "505"),
         ]
+        var defaultSink = "inzone.sony-downmix"
+        var chatDelay: Int?
         var loadedModules = 0
         var parkingProperties: [String] = []
         var unloadedModules: [String] = []
 
         func run(_ arguments: [String], input: Data?, timeout: TimeInterval) throws -> String {
             if arguments == ["pactl", "get-default-sink"] {
-                return "inzone.sony-downmix\n"
+                return defaultSink + "\n"
             }
             if arguments == ["pactl", "list", "short", "sinks"] {
+                if let delay = chatDelay {
+                    if delay == 0 { sinks[30] = ProfileController.chat }
+                    chatDelay = delay - 1
+                }
                 return sinks.sorted { $0.key < $1.key }.map { "\($0.key)\t\($0.value)\tPipeWire\n" }.joined()
             }
             if arguments == ["pactl", "list", "short", "sink-inputs"] {
