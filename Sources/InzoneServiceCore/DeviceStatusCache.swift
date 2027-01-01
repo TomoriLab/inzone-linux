@@ -1,12 +1,29 @@
 import Foundation
+import Glibc
 import InzoneCore
 
 /// The serial service loop owns this cache. Only lock contention permits stale data.
 struct DeviceStatusCache {
     private var last: (value: [String: Any], time: TimeInterval)?
 
+    // Include suspend time so a pre-sleep snapshot cannot look fresh on resume.
+    private static func bootTime() -> TimeInterval {
+        var value = timespec()
+        guard clock_gettime(CLOCK_BOOTTIME, &value) == 0 else { return .infinity }
+        return TimeInterval(value.tv_sec) + TimeInterval(value.tv_nsec) / 1_000_000_000
+    }
+
+    mutating func writeAndRefresh(
+        write: () throws -> Void, read: () throws -> [String: Any]
+    ) throws -> [String: Any] {
+        last = nil
+        try write()
+        // A failed status read cannot turn a verified write into a rejected command.
+        return poll(read: read)
+    }
+
     mutating func poll(
-        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        now: () -> TimeInterval = DeviceStatusCache.bootTime,
         read: () throws -> [String: Any]
     ) -> [String: Any] {
         do {

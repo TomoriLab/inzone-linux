@@ -6,6 +6,37 @@ public typealias Repaint = @convention(c) (UnsafeMutableRawPointer?) -> Void
 // process lifetime because Wayland can still have events queued for a retired proxy.
 nonisolated(unsafe) private var descriptors: UnsafePointer<wl_interface>?
 
+// Use Wayland's storage for registry names. The embedded library has no
+// dependency on the host Swift runtime. The owning Blur releases both lists.
+private struct GlobalIDs {
+    private var storage = wl_array()
+
+    init() { wl_array_init(&storage) }
+
+    var first: UInt32? {
+        guard storage.size > 0 else { return nil }
+        return storage.data?.load(as: UInt32.self)
+    }
+
+    mutating func append(_ name: UInt32) {
+        let slot = wl_array_add(&storage, MemoryLayout<UInt32>.stride)
+        slot?.storeBytes(of: name, as: UInt32.self)
+    }
+
+    mutating func remove(_ name: UInt32) {
+        guard let data = storage.data else { return }
+        let stride = MemoryLayout<UInt32>.stride
+        let ids = data.assumingMemoryBound(to: UInt32.self)
+        for index in 0..<(storage.size / stride) where ids[index] == name {
+            storage.size -= stride
+            memmove(ids + index, ids + index + 1, storage.size - index * stride)
+            return
+        }
+    }
+
+    mutating func release() { wl_array_release(&storage) }
+}
+
 private struct Blur {
     let registry: OpaquePointer
     let compositor: OpaquePointer
@@ -16,6 +47,9 @@ private struct Blur {
     var manager: OpaquePointer?
     var kdeManager: OpaquePointer?
     var effect: OpaquePointer?
+    // A compositor may advertise a replacement before removing the old global.
+    var standardIDs = GlobalIDs()
+    var legacyIDs = GlobalIDs()
     var managerID: UInt32 = 0
     var kdeID: UInt32 = 0
     var enabled = false
@@ -33,11 +67,14 @@ private struct Blur {
         self.effect = nil
     }
 
-    mutating func update() {
+    mutating func update(removedEffect: Bool = false) {
         let standard = manager != nil && supportsBlur
         let useKDE = manager == nil && kdeManager != nil
         guard enabled, let surface, standard || useKDE else {
-            if effect != nil { release(unset: true); repaint(owner) }
+            if removedEffect || effect != nil {
+                release(unset: true)
+                repaint(owner)
+            }
             return
         }
         if effect != nil, legacy == useKDE { return }
@@ -52,7 +89,10 @@ private struct Blur {
                 wl_proxy_marshal_array_flags(selected, create, interfaces + target, 1, 0, $0)
             }
         }
-        guard let effect else { return }
+        guard let effect else {
+            if removedEffect { repaint(owner) }
+            return
+        }
         if useKDE {
             // An empty KDE region covers the whole surface.
             var area = wl_argument(o: nil)
@@ -71,6 +111,8 @@ private struct Blur {
     }
 
     mutating func removed(_ name: UInt32) {
+        standardIDs.remove(name)
+        legacyIDs.remove(name)
         if name == managerID, let manager {
             release(unset: false)
             send(manager, ExtBackgroundEffectManagerV1.requestDestroy, destroy: true)
@@ -82,10 +124,7 @@ private struct Blur {
             wl_proxy_destroy(kdeManager)
             self.kdeManager = nil
             kdeID = 0
-        } else {
-            return
         }
-        update()
     }
 }
 
@@ -114,29 +153,37 @@ private func registryEvent(
     guard let data, let args else { return 0 }
     let context = UnsafeMutableRawPointer(mutating: data).assumingMemoryBound(to: Blur.self)
     let name = args[0].u
-    if opcode == 1 {
-        context.pointee.removed(name)
-        return 0
-    }
-    guard opcode == 0, let interface = args[1].s, args[2].u >= 1 else { return 0 }
     let standard = context.pointee.interfaces + ExtBackgroundEffectManagerV1.index
     let kde = context.pointee.interfaces + OrgKdeKwinBlurManager.index
-    if strcmp(interface, standard.pointee.name) == 0, context.pointee.manager == nil,
-       let bound = wl_registry_bind(context.pointee.registry, name, standard, 1) {
+    let hadEffect = context.pointee.effect != nil
+    if opcode == 1 {
+        context.pointee.removed(name)
+    } else if opcode == 0, let interface = args[1].s, args[2].u >= 1 {
+        if strcmp(interface, standard.pointee.name) == 0 {
+            context.pointee.standardIDs.append(name)
+        } else if strcmp(interface, kde.pointee.name) == 0 {
+            context.pointee.legacyIDs.append(name)
+        } else { return 0 }
+    } else { return 0 }
+
+    let removedEffect = hadEffect && context.pointee.effect == nil
+    if context.pointee.manager == nil, let next = context.pointee.standardIDs.first,
+       let bound = wl_registry_bind(context.pointee.registry, next, standard, 1) {
         let proxy = OpaquePointer(bound)
-        guard wl_proxy_add_dispatcher(proxy, capabilityEvent, data, nil) == 0 else {
+        if wl_proxy_add_dispatcher(proxy, capabilityEvent, data, nil) == 0 {
+            context.pointee.manager = proxy
+            context.pointee.managerID = next
+        } else {
             send(proxy, ExtBackgroundEffectManagerV1.requestDestroy, destroy: true)
-            return 0
         }
-        context.pointee.manager = proxy
-        context.pointee.managerID = name
-        context.pointee.update()
-    } else if strcmp(interface, kde.pointee.name) == 0, context.pointee.kdeManager == nil,
-              let bound = wl_registry_bind(context.pointee.registry, name, kde, 1) {
-        context.pointee.kdeManager = OpaquePointer(bound)
-        context.pointee.kdeID = name
-        context.pointee.update()
     }
+    if context.pointee.kdeManager == nil, let next = context.pointee.legacyIDs.first,
+       let bound = wl_registry_bind(context.pointee.registry, next, kde, 1) {
+        context.pointee.kdeManager = OpaquePointer(bound)
+        context.pointee.kdeID = next
+    }
+    // Effect removal is double-buffered. A fallback creates its own repaint.
+    context.pointee.update(removedEffect: removedEffect)
     return 0
 }
 
@@ -187,6 +234,8 @@ public func destroyBlur(_ data: UnsafeMutableRawPointer?) {
         send(manager, ExtBackgroundEffectManagerV1.requestDestroy, destroy: true)
     }
     if let kde = context.pointee.kdeManager { wl_proxy_destroy(kde) }
+    context.pointee.standardIDs.release()
+    context.pointee.legacyIDs.release()
     wl_registry_destroy(context.pointee.registry)
     context.deinitialize(count: 1)
     free(data)

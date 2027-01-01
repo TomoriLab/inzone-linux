@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -23,11 +24,60 @@ def invoke(*args, status=0, env=None):
     return response["data"]
 
 
+def check_failures(home):
+    (home / "state").write_text(json.dumps({"version": 1, "active_profile": "balanced",
+        "automation": {"enabled": False, "rules": []}, "automation_error": "Rule read failed",
+        "device": {"connected": False}, "device_error": "", "host_levels": {}}))
+    mode = home / "mode"
+    mode.write_text("legacy")
+    fixture = Path(__file__).with_name("mock_service.py")
+    mock = subprocess.Popen([sys.executable, fixture, "private"], stdout=subprocess.PIPE)
+    try:
+        assert mock.stdout.readline().strip() == b"ready"
+        for args in [("profile", "create", "test"), ("profile", "set", "music", "drc", "1"),
+                     ("preset", "apply", "music", "flat"), ("host", "set", "playback_volume", "30")]:
+            assert invoke(*args, status=3)["code"] == "outdated_service"
+        assert not (home / "writes").exists()
+        assert invoke("automation", "list", status=1)["code"] == "automation_unavailable"
+        assert invoke("device", "status") == {"connected": False}
+        (home / "state").write_text(json.dumps({"version": 1, "active_profile": "", "profile_error": "Unreadable",
+            "device": {"connected": True}, "device_stale": True, "device_age_ms": 101,
+            "host_levels": {"game_volume": 23}, "audio_error": "Partial"}))
+        device = invoke("device", "status")
+        assert device["device_stale"] and device["device_age_ms"] == 101
+        partial = subprocess.run([client, "--json", "host", "status"], capture_output=True, timeout=4, check=True)
+        assert json.loads(partial.stdout)["data"] == {"game_volume": 23} and b"Partial" in partial.stderr
+        assert b"Unreadable" in subprocess.check_output([client, "status"], timeout=4)
+        mode.write_text("spawn")
+        assert invoke("status", status=3)["code"] == "service_unavailable"
+        for case in ("signature", "json", "missing-id", "disconnect"):
+            mode.write_text(case)
+            assert invoke("profile", "create", "test", status=5)["code"] == "outcome_unknown"
+        assert (home / "writes").read_text().splitlines() == ["CreateProfileWithResult"] * 4
+    finally:
+        mock.terminate()
+        mock.wait(timeout=4)
+
+
+def check_output_and_launch(home):
+    with open("/dev/full", "wb") as full:
+        failed = subprocess.run([client, "--json", "--help"], stdout=full, stderr=subprocess.PIPE, timeout=4)
+        assert failed.returncode != 0 and failed.stderr
+    standalone = home / "inzonectl"
+    shutil.copy2(client, standalone)
+    desktop = home / "inzone-gui"
+    desktop.write_text("#!/bin/sh\nexec /bin/sleep 2\n")
+    desktop.chmod(0o755)
+    launched = subprocess.run([standalone, "--json", "gui"], capture_output=True, timeout=1, check=True)
+    assert json.loads(launched.stdout)["data"] == {"launched": True}
+
+
 def run(home):
     missing = dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(home / "missing"))
     assert "Usage: inzonectl" in invoke(env=missing)["help"]
     assert invoke("status", env=missing, status=3)["code"] == "bus_unavailable"
     for args in [("firmware", "update"), ("--flash-firmware",), ("device", "set", "firmware", "1"),
+                 ("profile", "set", "music", "firmware", "1"), ("host", "set", "firmware", "1"),
                  ("profile", "set", "music", "drc", "{"), ("windows", "import", "music", "file", "0"),
                  ("automation", "bind", "test", "music", "1001")]:
         assert invoke(*args, env=missing, status=2)["code"] == "invalid_request"
@@ -50,8 +100,8 @@ def run(home):
             assert server.poll() is None and time.monotonic() < deadline
             time.sleep(0.02)
         assert invoke("status")["active_profile"] == "original"
-        assert invoke("device", "status")["connected"] is False
-        assert invoke("host", "status") == {}
+        assert invoke("device", "status", status=1)["code"] == "device_unavailable"
+        assert invoke("host", "status", status=1)["code"] == "audio_unavailable"
         assert len(invoke("profile", "list")) == 5
         assert "flat" in invoke("preset", "list")
         identifier = invoke("profile", "create", "음악 🎧", "music")["id"]
@@ -79,10 +129,17 @@ def run(home):
         invoke("preset", "apply", "fps", "flat", status=1)
         invoke("device", "set", "anc", "0", status=1)
         invoke("host", "set", "game_volume", "101", status=2)
+        rules = home / ".config/inzone-h9-ii/auto-profiles.json"
+        original = rules.read_bytes()
+        rules.write_text("{")
+        assert invoke("automation", "list", status=1)["code"] == "automation_unavailable"
+        rules.write_bytes(original)
         assert invoke("settings", "show") == {}
-        settings = home / "saved settings.json"
+        settings = home / "missing" / "nested directory" / "saved settings.json"
         invoke("settings", "export", settings)
         assert json.loads(settings.read_bytes()) == {} and settings.stat().st_mode & 0o777 == 0o600
+        assert settings.parent.stat().st_mode & 0o077 == 0
+        assert invoke("settings", "export", settings / "invalid", status=1)["code"] == "io_error"
         invoke("settings", "import", settings, status=1)
         settings.write_bytes(b" " * 65537)
         assert invoke("settings", "import", settings, status=1)["code"] == "io_error"
@@ -130,3 +187,5 @@ if len(sys.argv) == 3:
                        env=environment, check=True, timeout=30)
 else:
     run(Path.home())
+    check_failures(Path.home())
+    check_output_and_launch(Path.home())

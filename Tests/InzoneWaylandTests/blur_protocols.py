@@ -32,7 +32,7 @@ def interface(name):
     return c.addressof(c.c_char.in_dll(client, name + "_interface"))
 
 
-def exercise(legacy):
+def exercise(legacy, action="surface"):
     peer, connection = socket.socketpair()
     peer.settimeout(2)
     display = client.wl_display_connect_to_fd(connection.detach())
@@ -89,6 +89,44 @@ def exercise(legacy):
             assert messages[2] == (region, 1, struct.pack("=iiii", 0, 0, 2**31 - 1, 2**31 - 1))
             assert messages[3:] == [(effect, 1, struct.pack("=I", region)), (region, 0, b"")]
         assert len(updates) == 1
+        if action == "detach":
+            blur.inzone_blur_update(context, None, False)
+            released = requests()
+            assert released[-1] == (effect, 2 if legacy else 0, b"")
+            assert len(updates) == 1
+            blur.inzone_blur_update(context, surface, True)
+            assert requests()[0][:2] == (manager, 0 if legacy else 1)
+            assert len(updates) == 2
+            return
+        if action != "surface":
+            if action == "fallback":
+                alternate = b"org_kde_kwin_blur_manager\0"
+                event(registry, 0, struct.pack("=II", 11, len(alternate)) + alternate
+                      + bytes(-len(alternate) % 4) + struct.pack("=I", 1))
+                kde = word(requests()[0][2][-4:])
+            if action in ("replace", "withdraw"):
+                event(registry, 0, struct.pack("=I", 11) + notification[4:])
+                if action == "withdraw":
+                    event(registry, 1, struct.pack("=I", 11))
+            event(registry, 1, struct.pack("=I", 10))
+            pending = requests()
+            assert pending.pop(0) == (effect, 2 if legacy else 0, b"")
+            if not legacy:
+                assert pending.pop(0) == (manager, 0, b"")
+            assert len(updates) == 2, (legacy, action, "missing or duplicate repaint", updates)
+            if action == "fallback":
+                assert pending[0][:2] == (kde, 0)
+            elif action == "replace":
+                binding = pending.pop(0)
+                assert binding[:2] == (registry, 0) and word(binding[2][:4]) == 11
+                replacement = word(binding[2][-4:])
+                if not legacy:
+                    event(replacement, 0, struct.pack("=I", 1))
+                    pending = requests()
+                assert pending[0][:2] == (replacement, 0 if legacy else 1)
+            else:
+                assert not pending
+            return
         blur.inzone_blur_update(context, surface, True)
         blur.inzone_blur_update(context, surface, False)
         if legacy:
@@ -110,5 +148,7 @@ def exercise(legacy):
         peer.close()
 
 
-exercise(False)
-exercise(True)
+for legacy in (False, True):
+    for action in ("surface", "remove", "detach", "replace", "withdraw"):
+        exercise(legacy, action)
+exercise(False, "fallback")

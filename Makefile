@@ -1,12 +1,13 @@
 .DEFAULT_GOAL := all
 
 SWIFT ?= swift
-SWIFTC ?= $(if $(findstring /,$(SWIFT)),$(dir $(SWIFT))swiftc,swiftc)
+SWIFTC ?= $(if $(findstring /,$(SWIFT)),$(shell dirname -- "$(SWIFT)")/swiftc,swiftc)
 SWIFT_FLAGS ?=
 SWIFT_CONFIGURATION ?= release
 SWIFT_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-profile
-SWIFT_CTL_BINARY ?= $(dir $(SWIFT_BINARY))inzonectl
+SWIFT_CTL_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzonectl
 SWIFT_TOOLS_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-tools
+SWIFT_SERVICE_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-service
 INSTALL_HOME ?= $(HOME)
 FETCH_FLAGS ?=
 CMAKE ?= cmake
@@ -16,8 +17,9 @@ DEB_BUILD_DIRECTORY ?= $(CURDIR)/build/debian
 DEB_CMAKE_FLAGS ?=
 
 # Swift must use its own Clang and linker instead of inherited C build overrides.
-SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS SWIFTC="$(SWIFTC)"
-GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(dir $(SWIFTC)):)$(PATH)"
+SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS SWIFTC="$(SWIFTC)" \
+	INZONE_SWIFT_RESOURCES="$$("$(SWIFTC)" -print-target-info | sed -n 's/.*"runtimeResourcePath"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(shell dirname -- "$(SWIFTC)"):)$(PATH)"
 
 .PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb
 
@@ -44,7 +46,8 @@ native-build: check-user
 swift-build: check-user
 	$(SWIFT_ENV) "$(SWIFT)" build -c "$(SWIFT_CONFIGURATION)" --static-swift-stdlib $(SWIFT_FLAGS)
 	@test -x "$(SWIFT_BINARY)" || { printf '%s\n' 'The built executable was not found; set SWIFT_BINARY for custom output paths.' >&2; exit 1; }
-	@test -x "$(SWIFT_CTL_BINARY)" || { printf '%s\n' 'Missing inzonectl beside inzone-profile.' >&2; exit 1; }
+	@test -x "$(SWIFT_CTL_BINARY)" || { printf '%s\n' 'Missing inzonectl. Set SWIFT_CTL_BINARY for custom output paths.' >&2; exit 1; }
+	@test -x "$(SWIFT_SERVICE_BINARY)" || { printf '%s\n' 'Missing inzone-service. Set SWIFT_SERVICE_BINARY for custom output paths.' >&2; exit 1; }
 	@test -x "$(SWIFT_TOOLS_BINARY)" || { printf '%s\n' 'The built tools executable was not found; set SWIFT_TOOLS_BINARY for custom output paths.' >&2; exit 1; }
 
 swift-test: native-build
@@ -54,7 +57,7 @@ build: assets native-build swift-build
 
 install: build
 	@test -d "$(INSTALL_HOME)" || { printf '%s\n' 'INSTALL_HOME must be an existing desktop user home directory.' >&2; exit 1; }
-	"$(SWIFT_TOOLS_BINARY)" install-all --home "$(INSTALL_HOME)" --repository "$(CURDIR)" --binary "$(SWIFT_BINARY)"
+	"$(SWIFT_TOOLS_BINARY)" install-all --home "$(INSTALL_HOME)" --repository "$(CURDIR)" --binary "$(SWIFT_BINARY)" --tools-binary "$(SWIFT_TOOLS_BINARY)" --service-binary "$(SWIFT_SERVICE_BINARY)" --ctl-binary "$(SWIFT_CTL_BINARY)"
 
 check: build
 	INZONE_TEST_BINARY="$(SWIFT_BINARY)" $(SWIFT_ENV) "$(SWIFT)" test $(SWIFT_FLAGS)
@@ -80,6 +83,10 @@ gui-install: gui-build
 	@for tool in inzonectl inzone-profile inzone-tools inzone-service; do \
 		test -x "$(INSTALL_HOME)/.local/bin/$$tool" || { printf '%s\n' 'Run make install before make gui-install.' >&2; exit 1; }; \
 	done
+	@test -f "$(INSTALL_HOME)/.local/share/dbus-1/services/dev.zeroday0619.service" && \
+		test -f "$(INSTALL_HOME)/.local/share/systemd/user/inzone-control.service" && \
+		cmp -s configs/control-api-version "$(INSTALL_HOME)/.local/share/inzone-linux/setup/configs/control-api-version" || \
+		{ printf '%s\n' 'Run make install before make gui-install to update the base service.' >&2; exit 1; }
 	"$(CMAKE)" --install "$(GUI_BUILD_DIRECTORY)"
 
 deb: check-user
@@ -109,6 +116,7 @@ help:
 		'Variables: INSTALL_HOME=$$HOME, FETCH_FLAGS=' \
 		'Swift: SWIFT=swift, SWIFT_FLAGS=, SWIFT_CONFIGURATION=release, SWIFT_BINARY=.build/release/inzone-profile' \
 		'Tools: SWIFT_TOOLS_BINARY=.build/release/inzone-tools' \
+		'Service and CLI: SWIFT_SERVICE_BINARY=.build/release/inzone-service, SWIFT_CTL_BINARY=.build/release/inzonectl' \
 		'DSP: SWIFTC=swiftc, SWIFT_DSP_FLAGS=-O -whole-module-optimization' \
 		'Offline assets: make assets FETCH_FLAGS=--offline (requires prepared Swift packages and extraction tools)' \
 		'Runtime: Embedded Swift CLI at $$INSTALL_HOME/.local/bin/inzonectl.' \

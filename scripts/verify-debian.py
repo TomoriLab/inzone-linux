@@ -33,6 +33,7 @@ QML_DEPENDENCIES = {
 REQUIRED_FILES = (
     "usr/share/inzone-linux/gui/Main.qml",
     "usr/share/inzone-linux/gui/components/HostVolume.qml",
+    "usr/share/inzone-linux/gui/components/PendingSlider.qml",
     "usr/share/inzone-linux/gui/components/AcrylicSurface.qml",
     "usr/share/inzone-linux/gui/components/SetupDialog.qml",
     "usr/share/inzone-linux/gui/shaders/acrylic.frag.qsb",
@@ -51,6 +52,9 @@ REQUIRED_FILES = (
     "usr/share/inzone-linux/setup/README.md",
     "usr/share/inzone-linux/setup/configs/balanced.conf",
     "usr/share/inzone-linux/setup/configs/filter-chain.conf",
+    "usr/share/inzone-linux/setup/configs/control-api-version",
+    "usr/share/inzone-linux/setup/configs/dbus/dev.zeroday0619.service.in",
+    "usr/share/inzone-linux/setup/configs/systemd/inzone-control.service.in",
     "usr/share/inzone-linux/setup/configs/systemd/inzone-profile-auto.service",
     "usr/share/inzone-linux/setup/configs/systemd/inzone-filter-chain.service",
     "usr/share/inzone-linux/setup/evidence/installer.json",

@@ -77,14 +77,31 @@ public struct DeviceSnapshot: Sendable {
     public private(set) var reports: [String: [UInt8]]
     public private(set) var watermarks: [String: UInt64]
 
-    public init(reports: [String: [UInt8]], watermarks: [String: UInt64]) {
+    public private(set) var incompleteReports: Set<String>
+
+    public init(reports: [String: [UInt8]], watermarks: [String: UInt64], incompleteReports: Set<String> = []) {
         self.reports = reports
         self.watermarks = watermarks
+        self.incompleteReports = incompleteReports
+    }
+
+    /// Reuse a missing event only within an uninterrupted observation. A late
+    /// notification must still be newer than the last confirmed readback.
+    public mutating func retainMissingReports(from previous: DeviceSnapshot) {
+        guard connected, previous.connected else { return }
+        for (name, report) in previous.reports where reports[name] == nil {
+            reports[name] = report
+            watermarks[name] = previous.watermarks[name]
+            incompleteReports.insert(name)
+        }
     }
 
     public var connected: Bool { reports["connection"]?.first == 1 }
     public var status: [String: Any] {
-        connected ? InzoneDevice.describe(reports) : ["connected": false, "raw": reports]
+        guard connected else { return ["connected": false, "raw": reports] }
+        var result = InzoneDevice.describe(reports)
+        if !incompleteReports.isEmpty { result["incomplete_reports"] = incompleteReports.sorted() }
+        return result
     }
 
     public func shouldApply(_ notification: DeviceNotification) -> Bool {
@@ -95,13 +112,16 @@ public struct DeviceSnapshot: Sendable {
         guard shouldApply(notification), connected || notification.eventName == "connection" else { return }
         if notification.eventName == "connection", notification.payload.first != 1 {
             reports.removeAll()
+            incompleteReports.removeAll()
         }
+        incompleteReports.remove(notification.eventName)
         reports[notification.eventName] = Array(notification.payload)
         watermarks[notification.eventName] = notification.revision
     }
 
     public mutating func apply(_ readback: DeviceFieldReadback) {
         guard connected, readback.watermark >= (watermarks[readback.event] ?? 0) else { return }
+        incompleteReports.remove(readback.event)
         reports[readback.event] = Array(readback.payload)
         watermarks[readback.event] = readback.watermark
     }
@@ -615,15 +635,20 @@ public final class InzoneDevice: @unchecked Sendable {
         guard data["connection"]?.first == 1 else {
             return DeviceSnapshot(reports: data, watermarks: watermarks)
         }
+        var missing = Set<String>()
         for event in deviceEvents where event.name != "connection" {
             do {
                 let response = try transactWithWatermark(event.name)
                 data[event.name] = Array(response.payload)
                 watermarks[event.name] = response.notificationWatermark
             }
-            catch is DeviceTimeout { continue }
+            catch is DeviceTimeout {
+                missing.insert(event.name)
+                // Do not accept an event from before this connection snapshot.
+                watermarks[event.name] = connection.notificationWatermark
+            }
         }
-        return DeviceSnapshot(reports: data, watermarks: watermarks)
+        return DeviceSnapshot(reports: data, watermarks: watermarks, incompleteReports: missing)
     }
 
     public func observe() throws -> DeviceObservation {
@@ -776,11 +801,11 @@ public final class InzoneDevice: @unchecked Sendable {
     }
 
     /// Returns nil when the node does not exist, for example while the dongle is disconnected.
-    private static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
+    static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
         do {
             // Absolute, so the runner does not wrap it in a second /usr/bin/env.
             return try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
-        } catch let error as CommandError where error.output.contains("No such entity") {
+        } catch let error as CommandError where !error.timedOut && error.output.contains("No such entity") {
             return nil
         }
     }

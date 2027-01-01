@@ -5,6 +5,16 @@ enum View {
     case state, profiles, presets, settings, device, host, rules, windows, cleanup, mutation, export
 }
 
+extension CommandFailure {
+    static var outdatedService: Self {
+        Self(3, "outdated_service", "Upgrade the service and run systemctl --user try-restart inzone-control.service.")
+    }
+
+    static func uncertain(_ message: String) -> Self {
+        Self(5, "outcome_unknown", message + " Check status before retrying a change.")
+    }
+}
+
 struct Request {
     let method: String
     let first: String
@@ -48,7 +58,7 @@ struct Request {
             if file >= 0 { _ = close(file) }
         }
         guard status >= 0 else {
-            throw Self.failure(status: status, name: errorName.map { String(cString: $0) } ?? "",
+            throw failure(status: status, name: errorName.map { String(cString: $0) } ?? "",
                                message: errorMessage.map { String(cString: $0) } ?? "D-Bus request failed.")
         }
         if let output {
@@ -61,11 +71,30 @@ struct Request {
             }
             return #"{"exported":true}"#
         }
-        guard let text else { throw CommandFailure(1, "invalid_reply", "The service returned no JSON.") }
+        guard let text else { throw invalidReply }
         return String(cString: text)
     }
 
-    private static func failure(status: Int32, name: String, message: String) -> CommandFailure {
+    private var invalidReply: CommandFailure {
+        view == .mutation ? .uncertain("The service did not confirm the requested change.") : .badResponse
+    }
+
+    func responseDocument(_ text: String) throws(CommandFailure) -> JSONValue {
+        guard let document = parseJSON(text) else { throw invalidReply }
+        guard view == .mutation else { return document }
+        guard matches(document["version"]?.encoded ?? "", "1") else { throw invalidReply }
+        let result = document["result"]
+        if matches(method, "CreateProfile") || matches(method, "CloneProfile") {
+            guard let id = result?["id"]?.string, !id.isEmpty else { throw invalidReply }
+        } else if matches(method, "SetProfileOptions") || matches(method, "ApplyPreset") || matches(method, "ImportWindows") {
+            guard let effect = result?["effect"]?.string, matches(effect, "saved") || matches(effect, "applied") else {
+                throw invalidReply
+            }
+        }
+        return document
+    }
+
+    private func failure(status: Int32, name: String, message: String) -> CommandFailure {
         if matches(name, "dev.zeroday0619.Error.Busy") { return CommandFailure(4, "busy", message) }
         if matches(name, "dev.zeroday0619.Error.InvalidRequest") { return .usage(message) }
         if matches(name, "dev.zeroday0619.Error.DeviceUnavailable") {
@@ -75,11 +104,22 @@ struct Request {
             return CommandFailure(3, "service_unavailable", "Run make install from the source tree or reinstall the inzone-linux package.")
         }
         if matches(name, "org.freedesktop.DBus.Error.UnknownMethod") {
-            return CommandFailure(3, "outdated_service", "Upgrade the service and run systemctl --user try-restart inzone-control.service.")
+            return .outdatedService
+        }
+        if name.utf8.starts(with: "org.freedesktop.DBus.Error.Spawn.".utf8)
+            || name.utf8.starts(with: "org.freedesktop.systemd1.".utf8) {
+            return CommandFailure(3, "service_unavailable", message)
+        }
+        if matches(name, "dev.zeroday0619.Error.InvalidReply") { return invalidReply }
+        if matches(name, "dev.zeroday0619.Error.TransportFailure")
+            || matches(name, "org.freedesktop.DBus.Error.Disconnected")
+            || matches(name, "org.freedesktop.DBus.Error.IOError")
+            || (!name.isEmpty && (status == -ECONNRESET || status == -EPIPE || status == -ENOTCONN)) {
+            return view == .mutation ? .uncertain(message) : CommandFailure(3, "bus_unavailable", message)
         }
         if matches(name, "org.freedesktop.DBus.Error.NoReply") || matches(name, "org.freedesktop.DBus.Error.Timeout")
             || matches(name, "dev.zeroday0619.Error.OutcomeUnknown") || status == -ETIMEDOUT {
-            return CommandFailure(5, "outcome_unknown", message + " Check status before retrying a change.")
+            return .uncertain(message)
         }
         if name.isEmpty || matches(name, "org.freedesktop.DBus.Error.NameHasNoOwner") ||
             matches(name, "org.freedesktop.DBus.Error.UnknownObject") {

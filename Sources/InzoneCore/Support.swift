@@ -312,13 +312,13 @@ public final class FileLock {
 
     public init(url: URL, waitTimeout: TimeInterval?) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        descriptor = Glibc.open(url.path, O_WRONLY | O_CREAT | O_CLOEXEC, mode_t(0o600))
-        guard descriptor >= 0 else {
+        let fd = Glibc.open(url.path, O_WRONLY | O_CREAT | O_CLOEXEC, mode_t(0o600))
+        guard fd >= 0 else {
             throw InzoneError.message("Cannot open lock \(url.path): \(String(cString: strerror(errno))).")
         }
         let deadline = waitTimeout.map { ProcessInfo.processInfo.systemUptime + $0 }
         let flags = LOCK_EX | (deadline == nil ? 0 : LOCK_NB)
-        while flock(descriptor, flags) != 0 {
+        while flock(fd, flags) != 0 {
             let code = errno
             if code == EINTR { continue }
             if code == EWOULDBLOCK, let deadline, let waitTimeout {
@@ -327,12 +327,15 @@ public final class FileLock {
                     Thread.sleep(forTimeInterval: min(remaining, 0.025))
                     continue
                 }
-                Glibc.close(descriptor)
+                Glibc.close(fd)
                 throw Busy(name: url.lastPathComponent, timeout: waitTimeout)
             }
-            Glibc.close(descriptor)
+            Glibc.close(fd)
             throw InzoneError.message("Cannot lock \(url.lastPathComponent): \(String(cString: strerror(code))).")
         }
+        // Transfer ownership only after the lock succeeds. A throwing
+        // initializer otherwise closes the same descriptor again in deinit.
+        descriptor = fd
     }
 
     deinit {

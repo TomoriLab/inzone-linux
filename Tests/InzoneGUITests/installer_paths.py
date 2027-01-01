@@ -9,14 +9,37 @@ import sys
 import tempfile
 
 
-def check_gui(gui, environment):
+def check_gui(gui, environment, timeout=10):
     # The Qt application may return zero even after QML calls Qt.exit with an error.
-    result = subprocess.run([str(gui)], env=environment, timeout=10, capture_output=True, check=True)
-    assert b"inzone-fixture-success" in result.stderr, result.stderr.decode(errors="replace")
+    probe = dict(environment, QT_LOGGING_RULES="qml.debug=true", QT_FORCE_STDERR_LOGGING="1",
+                 QT_MESSAGE_PATTERN="%{message}")
+    try:
+        result = subprocess.run([str(gui)], env=probe, timeout=timeout, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as error:
+        detail = (error.stdout or b"").decode(errors="replace")
+        raise AssertionError(f"Desktop probe timed out after {timeout}s.\n{detail}") from error
+    if result.returncode or b"inzone-fixture-success" not in result.stdout.splitlines():
+        detail = result.stdout.decode(errors="replace")
+        raise AssertionError(f"Desktop probe failed with exit {result.returncode}.\n{detail}")
+
+
+def check_diagnostics(directory):
+    stub = directory / "failing-probe"
+    for case, command in [("missing", "exit 0"), ("failed", "exit 7"), ("timeout", "exec /bin/sleep 3")]:
+        stub.write_text(f"#!/bin/sh\necho diagnostic-{case} >&2\n{command}\n")
+        stub.chmod(0o755)
+        try:
+            check_gui(stub, {}, timeout=0.5)
+        except AssertionError as error:
+            assert f"diagnostic-{case}" in str(error), error
+        else:
+            raise AssertionError(f"Accepted {case} probe")
 
 
 with tempfile.TemporaryDirectory(prefix="inzone-installer-paths-") as temporary:
     prefix = Path(temporary)
+    check_diagnostics(prefix)
     directory = prefix / "bin"
     directory.mkdir()
     gui = directory / "inzone-gui"
