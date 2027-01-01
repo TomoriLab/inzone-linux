@@ -23,16 +23,15 @@ Sony account and cloud functions are outside the project scope. Firmware support
 - **H9 II Status and Hardware Control (USB HID)**
   - Direct control over headphone hardware volume, headset microphone mute, Active Noise Cancellation, 20-step Ambient Sound level, Voice Focus, Sidetone, and Game/Chat hardware balance.
   - Configurable physical button cycles, power-on defaults, auto-power-off timer, and voice guidance. Status includes battery, installed firmware, headphone, microphone, Bluetooth, and microphone-attachment state.
-  - Unsolicited HCI notifications update the TUI after a snapshot without allowing stale notifications to overwrite newer state.
 - **Sony Official 10-Band EQ & 7 Presets**
   - Built-in Flat, FPS 1/2/3, Immersion Flat (RPG), Bass Boost, and Music/Video presets utilizing Sony precision-tuned Biquad coefficient tables.
   - Fully customizable 10-band user EQ (-12 dB to +12 dB in 1 dB steps).
 - **Dynamic Profiles and Automatic App Switching**
   - Create, clone, rename, delete, import, and export custom profiles while retaining stable UUID identifiers and their routing templates.
   - Automatically switches to surround/FPS profiles when games launch (supporting native Linux, Steam, Proton, and Wine binaries) and switches to voice mode when Discord launches, restoring the previous profile when exited.
-- **Swift Desktop, TUI & CLI**
+- **Swift Desktop & CLI**
   - Qt Quick desktop interface with Fluent 2 styling and a Swift backend connected over the session D-Bus. Profiles, equalizer, microphone, headset settings, and application rules share the existing validated control layer.
-  - Interactive terminal interface (`inzone-profile`) driven by SwiftTUI with mouse and keyboard controls, plus a comprehensive CLI for scripting, hotkeys, and window manager integration.
+  - The CLI supports scripting, hotkeys, and window manager integration.
 - **Windows Profile & Personalized HRTF Interoperability**
   - Import and export individual entries or complete Windows-compatible `SoundProfile.json` collections. The Linux collection path preserves known fields, ordering, identifiers, routing templates, and retained extension fields subject to validation limits.
   - Import mobile ear-measurement personalization files (`personalized_hrtf.hki`, `YY2987.ba`) through an atomic activate-or-rollback lifecycle.
@@ -185,176 +184,10 @@ and requires no system-bus service.
 
 ---
 
-## Interactive TUI Guide
-
-See [DESIGN.md](DESIGN.md) for the visual system, interaction contracts, and design-review requirements.
-
-Running `inzone-profile` without arguments opens the interactive terminal controller:
-
-```sh
-inzone-profile
-```
-*(Recommended terminal size: 72 columns × 24 rows or larger)*
-
-The profile list displays names without ordinal numbers or active-state labels.
-Bold text and a neutral highlight identify the selected profile.
-The details area describes the selected profile. Selecting a row does not apply it;
-use **Apply** or **Enter** to activate the selection.
-The selected profile's description and sound-processing values appear in a separate
-detail column. Unavailable settings show `—`.
-
-Open **Manage profiles** or press **G** to create, duplicate, rename, or delete
-custom profiles and to import, replace, or export Windows collections. Custom
-profiles keep stable UUIDs, and the list pages through the five built-ins, up to
-256 custom profiles, and Restore. The TUI requests a literal confirmation token
-before deletion, explicit collection replacement, file overwrite, personalization reset,
-or replacement of an installed personal bank.
-
-### Touch Layout
-
-The default layout places a profile list beside its details. Primary action buttons
-use three-row targets; profile rows use two rows in short windows and three rows
-when at least 30 terminal rows are available. Tap **Controls** for DSP values, EQ,
-and presets. The bottom action area opens **Device** and **Automation** directly.
-**Device & apps** also provides these destinations and personalization imports.
-Tap **Compact** for the dense desktop layout, or **Touch layout** to return.
-The layout choice lasts for the current session.
-
-Both layouts share a fixed three-row header and two-row footer. The header shows
-the current screen and the layout toggle. The footer displays the operation status
-or device error on its first row and screen-specific shortcuts on its second row.
-Content and the workspace sidebar occupy the area between them, so navigation,
-editing, and resizing do not move the header or footer into the content area.
-A blank row separates the content from both the header and footer.
-
-The interface uses neutral graphite surfaces, blue primary actions, and restrained
-secondary text. Hover and press feedback cover the full target. Releasing outside
-a button cancels its action. Selection uses weight and neutral shading; destructive
-actions use red labels. Button labels have no decorative brackets or selection
-prefixes. DSP controls show their current
-values and are disabled when the selected profile does not support them.
-
-At 110 columns or wider, the touch layout adds a workspace sidebar with direct
-navigation to Profiles, Device, and Automation. Profile details remain in the main
-content area instead of repeating in the sidebar.
-Navigation is disabled while an editor is open or an operation is running;
-save or cancel the editor before changing sections. Smaller windows retain the
-single-panel layout, including the 72×24 minimum.
-
-The touch EQ screen shows all ten band gains as bars around a 0 dB baseline.
-Tap a bar or frequency to select a band, then drag vertically to adjust its draft
-gain within −12 to +12 dB. Dragging stays on the original band and clamps at the
-plot limits. Frequency-label taps and drags select without changing gain.
-Use **− 1 dB** / **+ 1 dB** for precise changes and **‹** / **›** to switch bands.
-The graph's drag resolution depends on terminal height. It displays band settings,
-not the calculated filter frequency response. **Reset all** resets the draft for
-all ten bands. Only **Save & Apply** saves it; **Cancel** discards it.
-Preset and automation lists follow the selection across pages. Device settings use
-category tabs with **Previous** and **More settings** for longer sections.
-
-Touch operation requires a terminal or remote terminal client that translates
-touch taps into primary-pointer press and release reports. Target sizes use terminal
-cells, not physical pixels; adjust the terminal font size for the display.
-Native multitouch gestures are not used. Text entry requires a physical or system
-onscreen keyboard; the TUI does not provide a virtual keyboard.
-
-The layout adapts the [HIG layout](https://sosumi.ai/design/human-interface-guidelines/layout),
-[color](https://sosumi.ai/design/human-interface-guidelines/color), and
-[button](https://sosumi.ai/design/human-interface-guidelines/buttons) principles to
-terminal cells. It does not implement native Apple materials or physical point sizing.
-It also applies [One UI's viewing and interaction areas](https://developer.samsung.com/one-ui/index.html),
-[grouped settings lists](https://developer.samsung.com/one-ui/comp/list.html), and
-[concise, task-focused wording](https://developer.samsung.com/one-ui/writing/simple-and-human.html).
-Status information stays above the settings, and Apply/Discard stay at the bottom.
-
-### Visual Review
-
-Export hardware-independent screen previews and render their actual ANSI colors:
-
-```sh
-INZONE_TUI_PREVIEW_DIRECTORY=/tmp/inzone-preview swift test --filter VisualPreviewTests
-python3 tools/render_tui_snapshot.py /tmp/inzone-preview /tmp/inzone-preview-png
-```
-
-The optional PNG renderer requires Pillow and DejaVu Sans Mono fonts. Neither is a
-runtime dependency. Preview data is synthetic and does not read device settings.
-
-### Mouse Controls
-
-Mouse operation requires a terminal that forwards SGR mouse reports. SwiftTUI 0.12.0
-enables reporting for the interactive session and restores it on normal exit.
-The interface uses the framework's [pointer and gesture APIs](https://minacle.github.io/swift-tui/latest/documentation/swifttuiessentials/inputrecognition/).
-Keyboard shortcuts remain available when mouse reports are unavailable.
-
-| Target | Mouse action | Result |
-|:---|:---|:---|
-| Profile, preset, device, or automation row | Click | Select the row without applying or deleting it |
-| Lists and EQ | Wheel up/down | Move the selection as with the arrow keys; long lists follow the selection |
-| Button | Click | Run the displayed action, including navigation, Apply, Back, and Cancel |
-| EQ band | Click **−** or **+** | Select the band and adjust its draft gain by 1 dB, within −12 to +12 dB |
-| EQ graph | Tap to select; drag vertically to adjust | Edit the original band's draft gain without applying it |
-| EQ footer | Click **Reset**, **Save & Apply**, or **Cancel** | Reset the draft to zero, save it, or discard it |
-| Device setting | Click **−** / **+**, or tap an On/Off value | Stage a value marked `*`; changing rows or tabs preserves it |
-| Device action area | Click **Apply** or **Discard** | Apply all available drafts or clear them without writing to the device |
-| Input form | Click the field, **Continue** / **Save**, or **Cancel** | Edit text, advance or complete the form, or return to the previous screen |
-
-The compact EQ meter shows the draft gain and its zero reference. Profile DSP controls
-(DRC, Output ALC, Mic AGC, and HRTF) apply immediately, as their keyboard shortcuts do.
-Selection and setting changes are blocked while an operation is in progress.
-
-### Keyboard Shortcuts
-
-| Shortcut | Action | Description |
-|:---:|:---|:---|
-| **↑ / ↓** | Move cursor | Browse built-in and custom profiles; long lists follow the selection |
-| **Enter** | Apply profile | Immediately commit the selected profile and restart its dedicated DSP filter service |
-| **G** | Manage profiles | Create, duplicate, rename, delete, import, replace, or export sound profiles |
-| **H** | Device controls | Open noise, sound, microphone, and system settings |
-| **E** | Edit 10-band EQ | Adjust bands from 31.5 Hz to 16 kHz (-12 to +12 dB) |
-| **S** | Select Sony preset | Choose from Flat, FPS 1/2/3, RPG, Bass Boost, or Music/Video |
-| **D** | Dynamic Range Control (DRC) | Cycle through Off → Low → High |
-| **A** | Output Auto Level Control | Toggle profile-specific Output ALC |
-| **M** | Mic Auto Gain Control | Toggle profile-specific Microphone AGC |
-| **P** | HRTF mode | Select Standard or Personal HRTF in surround mode |
-| **I** | Import personalization | Input file paths for mobile HKI and correction BA files |
-| **U** | Process auto-switching | Edit executable binding rules and toggle background daemon |
-| **Q / Esc** | Quit | Exit TUI (current audio settings remain active) |
-
-### Device Controls (H Key)
-
-The touch layout keeps connection and battery status in a compact top area.
-Battery status includes the reported percentage, a ten-segment gauge, and charging
-state. Low charge (20% or below) and charge errors use the warning color.
-Missing or invalid battery readings remain unavailable rather than appearing as 0%.
-Disconnected snapshots do not retain stale battery or firmware values.
-
-Settings are grouped into Noise, Sound, Mic, System, and Info tabs. Each setting
-has its own value control: tap binary values to toggle them or use the adjacent
-minus/plus buttons. Firmware versions appear in Info. Mic contains the microphone
-monitor control. Setting labels align left and values align right.
-
-Tap a tab or swipe left/right across the tabs or settings area to change sections.
-Each swipe moves one section and stops at either end. Swiping across a control does
-not change its value. Tabs and setting rows are three rows high with centered text.
-
-Draft changes survive row selection, tab changes, refresh, and workspace navigation.
-Apply writes and verifies each setting sequentially. Confirmed readbacks clear the
-corresponding drafts; unconfirmed drafts remain after a failure. If a draft's setting
-is unavailable, refresh the connection or discard the drafts before applying.
-Drafts are held only for the current TUI session.
-
-Headset HCI events update asynchronously. Game, Chat, and microphone levels owned
-by PipeWire/PulseAudio are read with the snapshot and have no HCI notification;
-press **R** after changing those values in another mixer.
-
-- **← / → Arrow Keys**: Adjust selected hardware parameter (e.g., cycle ANC modes, change Sidetone level)
-- **Enter**: Apply the staged device and system-audio settings
-- **R**: Refresh live headset state (battery level, firmware version, etc.)
-- **T**: Microphone loopback audio test (up to 30 seconds, pure in-memory playback without file writes)
-
----
-
 ## CLI Command Reference
+
+Run `inzone-profile` without arguments for help. The terminal interface has
+been removed. Use `inzone-profile --gui` to open the desktop interface.
 
 The command-line interface enables scripting, desktop shortcuts, and window manager integration (i3, sway, Hyprland).
 
@@ -411,8 +244,7 @@ exposes the generic Event 36 SET button only for INZONE Buds. `--device-status`
 therefore reports both mute states without offering unsupported hardware SETs.
 
 `--device-status` reports the connected H9 II by name in `device_name`.
-The FNATIC Edition appears as `INZONE H9 II FNATIC Edition` in the CLI,
-terminal and desktop when the headset reports its edition.
+The FNATIC Edition appears as `INZONE H9 II FNATIC Edition` in the CLI and desktop when the headset reports its edition.
 
 `--device-status` sends read-only GET requests, including Event 3 for the
 firmware versions installed on the headset and transceiver. It does not query a
@@ -443,8 +275,7 @@ inzone-profile --import my_settings.json
 ### 4. Debug Logging
 
 Add `--debug` anywhere in an `inzone-profile` invocation to record command execution
-and profile verification details. The TUI writes only to the log so terminal rendering
-is not corrupted. Non-TUI commands also copy debug records to standard error.
+and profile verification details. CLI commands also copy debug records to standard error.
 
 ```sh
 inzone-profile --debug fps
@@ -559,10 +390,9 @@ inzone-profile --windows-import-collection /path/to/SoundProfile.json
 inzone-profile --windows-export-collection exported_collection.json
 ```
 
-The TUI **Import** action appends without confirmation and reports imported and
-skipped counts when the 256-profile limit is reached. **Replace** requires the
-`IMPORT` token, publishes the complete collection atomically, and rejects active
-or automation-referenced profiles that would disappear. Existing Windows objects are retained so
+Collection import appends profiles and reports imported and skipped counts at
+the 256-profile limit. Replacement publishes the collection atomically and
+rejects active or automation-referenced profiles that would disappear. Existing Windows objects are retained so
 unknown extension fields can survive a Linux import/export cycle. Import still validates known
 enums, EQ values, profile count, identifiers, names, and file-size limits; it is
 not an unrestricted byte-for-byte identity operation. Windows collection files
@@ -662,7 +492,7 @@ make fetch
 # 3. Extract assets statically and decompile
 make assets
 
-# 4. Build all targets (CLI/TUI + Embedded Swift LADSPA DSP)
+# 4. Build all targets (CLI + Embedded Swift LADSPA DSP)
 make build
 
 # 5. Run test suite and DSP numerical verification

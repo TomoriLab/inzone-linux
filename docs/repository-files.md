@@ -15,8 +15,8 @@ audio configuration, tests, and reviewed analysis summaries.
 
 | Category | Tracked files | Local files excluded from Git |
 | --- | --- | --- |
-| Build and packaging | `Makefile`, `CMakeLists.txt`, `CMakePresets.json`, `Package.swift`, `Package.resolved`, `.github/workflows/`, `cmake/`, `packaging/`, `scripts/`, `native/Makefile`, `native/exports.map` | `.build/`, `.swiftpm/`, `build/`, `.deb` packages, object files, temporary files, and download caches |
-| Application source | `Sources/`, including CLI, TUI, GUI, D-Bus, HID, parsers, `InzoneDSP`, and `CLADSPA` | Built executables and `native/inzone_dsp.so` |
+| Build and packaging | `Makefile`, `CMakeLists.txt`, `CMakePresets.json`, `Package.swift`, `.github/workflows/`, `cmake/`, `packaging/`, `scripts/`, `native/Makefile`, `native/exports.map` | `.build/`, `.swiftpm/`, `build/`, `.deb` packages, object files, temporary files, and download caches |
+| Application source | `Sources/`, including CLI, GUI, D-Bus, HID, parsers, `InzoneDSP`, and `CLADSPA` | Built executables and `native/inzone_dsp.so` |
 | Configuration | `configs/` audio templates, `configs/systemd/`, `configs/dbus/`, `configs/udev/70-inzone-h9-ii.rules`, and `gui/` QML, desktop entry, and icon | `~/.config/inzone-h9-ii/` and active WirePlumber session state |
 | Asset and installation tools | `Sources/InzoneTools/`, `Sources/InzoneToolsCore/` | `tools/ilspycmd`, `tools/.store/`, `.dotnet/`, and `.nuget/` |
 | Analysis | `docs/`, `evidence/installer.json`, and `analysis/README.md` | `downloads/`, `analysis/payload/`, `analysis/decompiled/`, `analysis/reverse-engineering-inventory.json`, disassembly, and raw dumps |
@@ -56,7 +56,7 @@ execute tests before installation.
 | Command | Behavior |
 | --- | --- |
 | `make` or `make install` | Prepare assets, build the stack, and install user files; request `sudo` for the system udev and LADSPA files |
-| `make sync` | Resolve Swift dependencies using `Package.swift` and `Package.resolved` |
+| `make sync` | Resolve Swift dependencies using `Package.swift` |
 | `make fetch` | Download `INZONEHub_Setup_1.0.21.0.exe` and verify its size and SHA-256 |
 | `make assets` | Prepare filters and EQ tables, the retained payload set, and the analysis inventory |
 | `make native-build` | Compile `Sources/InzoneDSP/` as the Embedded Swift LADSPA plugin `native/inzone_dsp.so` |

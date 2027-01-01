@@ -1,7 +1,6 @@
 import Foundation
 import Glibc
 import InzoneCore
-import InzoneTUI
 
 @main
 @MainActor
@@ -9,9 +8,8 @@ struct InzoneCommand {
     static let help = """
     Usage: inzone-profile [COMMAND]
 
-    No arguments: open the SwiftTUI terminal interface.
+    With no arguments, print this help.
     Profiles: fps | music | voice | balanced | surround | restore
-    --tui                               Open the terminal interface
     --gui                               Open the Qt desktop interface
     --debug                             Enable command and DSP verification logging
     --status                            Print the active profile
@@ -81,7 +79,13 @@ struct InzoneCommand {
             throw InzoneError.message("Specify --debug only once.")
         }
         arguments.removeAll { $0 == "--debug" }
-        let command = arguments.first ?? "--tui"
+        guard let command = arguments.first else {
+            print(help)
+            return
+        }
+        if command == "--tui" {
+            throw InzoneError.message("The TUI has been removed. Use --gui for the desktop or --help for CLI commands.")
+        }
         let paths = InzonePaths()
         if command == "--run-filter-chain" {
             try count(arguments, [1], usage: command)
@@ -91,7 +95,7 @@ struct InzoneCommand {
         let logger: any DiagnosticLogging = debugEnabled
             ? try DiagnosticLogger(
                 file: paths.debugLog,
-                echoToStandardError: command != "--tui" && command != "--gui"
+                echoToStandardError: command != "--gui"
             )
             : DisabledDiagnosticLogger()
         if debugEnabled { logger.log("debug mode enabled: command=\(command); log=\(paths.debugLog.path)") }
@@ -110,12 +114,6 @@ struct InzoneCommand {
         case "--gui":
             try count(arguments, [1], usage: command)
             try launchDesktop(paths: paths)
-        case "--tui":
-            try count(arguments, [0, 1], usage: "--tui")
-            guard isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1 else {
-                throw InzoneError.message("The TUI requires an interactive terminal. Use --help for CLI commands.")
-            }
-            InzoneTerminal.run(controller: controller)
         case "--status":
             try count(arguments, [1], usage: command)
             print(TerminalOutput.escaped(try controller.status(), preservingNewlines: false))

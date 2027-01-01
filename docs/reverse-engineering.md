@@ -17,7 +17,7 @@ tables and presets differ only in the recorded managed DLL hash. The
 
 | Hub release | Change found in the Windows software | Linux behavior |
 |---|---|---|
-| 1.0.20.0 | The headset tab selects the FNATIC logo when the left unit reports color ID 12. | The CLI, D-Bus service, terminal and desktop can report the H9 II FNATIC Edition by name. [Sony release notes](https://www.sony-asia.com/electronics/support/software/00279252) |
+| 1.0.20.0 | The headset tab selects the FNATIC logo when the left unit reports color ID 12. | The CLI, D-Bus service and desktop can report the H9 II FNATIC Edition by name. [Sony release notes](https://www.sony-asia.com/electronics/support/software/00279252) |
 | 1.0.21.0 | The monitor control code queues MCCS commands when applying display settings. The H9 II edition check is identical to 1.0.20.0. | The headset uses the same HID controls and audio assets. [Sony release notes](https://www.sony.com/electronics/support/software/00279252) |
 
 To reproduce the edition check, compare `HeadsetDeviceTab.RefleshStatusContents`

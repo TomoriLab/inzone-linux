@@ -486,20 +486,7 @@ TestCase {
         mouseClick(control("dependencyLicenseCloseButton"));
         tryCompare(licenseDialog, "visible", false);
 
-        var terminal = dialog.components.find(function(component) { return component.id === "swift-terminal"; });
-        verify(terminal !== undefined, "The catalog must include the vendored terminal component.");
-        control("dependencyFilter").text = terminal.name;
-        tryCompare(list, "count", 1);
-        tryVerify(function() { return findVisualChild(list, "dependencyLicense-swift-terminal") !== null; });
-        mouseClick(control("dependencyLicense-swift-terminal"));
-        tryCompare(licenseDialog, "visible", true);
-        compare(licenseDialog.component.id, "swift-terminal");
-        compare(licenseDialog.component.license, "Unavailable; verification required");
-        verify(licenseText.text.indexOf("Verification required: no LICENSE") >= 0);
-        verify(licenseText.text.indexOf("Permission is hereby granted") < 0,
-               "A missing upstream license must not display the project's MIT grant.");
-        keyClick(Qt.Key_Escape);
-        tryCompare(licenseDialog, "visible", false);
+        verify(!dialog.components.some(function(component) { return component.category === "Terminal"; }));
         keyClick(Qt.Key_Escape);
         tryCompare(dialog, "visible", false);
         compare(mockBackend.calls.length, 0);

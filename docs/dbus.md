@@ -24,7 +24,7 @@ service is required. D-Bus introspection is available at the object path.
 
 The GUI opens a separate connection for each call with a 90-second reply timeout.
 The service executes requests serially and releases the HID device between
-requests, preserving direct CLI and TUI access.
+requests, preserving direct CLI access.
 
 ## Methods and notifications
 
@@ -46,7 +46,7 @@ mutation also emits `StateChanged(s stateJSON)`.
 | `RemoveApplication` | `s` | Executable name/path |
 | `SetAutomationEnabled` | `b` | Enable or disable the existing automatic profile service |
 
-Clients must refresh periodically to observe changes made through the CLI, TUI,
+Clients must refresh periodically to observe changes made through the CLI,
 headset buttons, or automatic switching. Those changes appear in `GetState` but
 do not emit this service's signal.
 

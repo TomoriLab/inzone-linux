@@ -129,7 +129,7 @@ add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" 
         "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
         --scratch-path "${INZONE_SWIFTPM_SCRATCH_PATH}" --configuration release
         --static-swift-stdlib --disable-automatic-resolution ${INZONE_SWIFTPM_FLAGS}
-    DEPENDS ${INZONE_COMMAND_SOURCES} Package.swift Package.resolved
+    DEPENDS ${INZONE_COMMAND_SOURCES} Package.swift
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the CLI, D-Bus service and desktop setup utility" VERBATIM)
 add_custom_target(inzone-service ALL DEPENDS "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}")
