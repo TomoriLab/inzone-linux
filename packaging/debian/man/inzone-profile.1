@@ -6,7 +6,10 @@ inzone-profile \- manage INZONE audio profiles and headset controls
 .RI [ command ]
 .SH DESCRIPTION
 .B inzone-profile
-prints help when invoked without arguments. Commands can select an audio profile, adjust DSP settings, inspect
+is deprecated. Use
+.BR inzonectl (1)
+for new scripts. The compatibility command prints help without arguments
+and writes its deprecation notice to standard error. Commands can select an audio profile, adjust DSP settings, inspect
 headset state, and configure process-based automatic profile switching.
 .PP
 Run this command as the desktop user. Profile activation updates user audio
@@ -74,8 +77,7 @@ Remove an application association.
 Enable or disable automatic switching through the user service.
 .TP
 .B --auto-watch
-Run the process association watcher in the foreground. The user service uses
-this command for background automatic switching.
+Forward to inzone-tools auto-watch for existing user units.
 .TP
 .B --run-filter-chain
 Start the INZONE PipeWire filter client. On Intel hybrid CPUs with separate
@@ -83,8 +85,7 @@ core and atom PMUs, restrict its audio data loop to allowed online performance
 CPUs. Otherwise keep the inherited CPU affinity.
 .TP
 .B --debug
-Enable command and DSP verification logging. This flag can accompany another
-command.
+Explain how to enable diagnostics in the control service environment.
 .SH FILES
 .TP
 .I ~/.config/inzone-h9-ii/

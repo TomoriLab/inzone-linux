@@ -819,8 +819,8 @@ final class InstallationTests: XCTestCase {
             XCTAssertEqual(result.status, 0, result.output)
             XCTAssertEqual(
                 result.output,
-                "Installed inzone-profile for \(escapedHome).\n"
-                    + "In the desktop user session, reconnect the USB dongle and run: inzone-profile surround\n"
+                "Installed inzonectl and inzone-service for \(escapedHome).\n"
+                    + "In the desktop user session, reconnect the USB dongle and run: inzonectl profile activate surround\n"
             )
         }
     }

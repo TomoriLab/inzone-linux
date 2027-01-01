@@ -87,6 +87,24 @@ headset is a successful query.
 | 4 | Busy before a write. The request may be retried. |
 | 5 | Outcome uncertain. Read the state before deciding whether to retry. |
 
+## Compatibility
+
+`inzone-profile` translates legacy flags to the same Embedded Swift request
+code. It keeps the original stdout formats and reports deprecation on stderr.
+The compatibility command exits with 1 on failure. Use `inzonectl --json`
+for detailed status codes.
+
+| Legacy invocation | Current command |
+| --- | --- |
+| `inzone-profile music` | `inzonectl profile activate music` |
+| `inzone-profile --set fps drc 1` | `inzonectl profile set fps drc 1` |
+| `inzone-profile --device-status` | `inzonectl device status` |
+| `inzone-profile --auto-bind game fps 10` | `inzonectl automation bind game fps 10` |
+| `inzone-profile --gui` | `inzonectl gui` |
+
+The old `--auto-watch` and `--run-filter-chain` unit commands forward to
+the sibling `inzone-tools` binary. The retired `--tui` flag returns an error.
+
 ## Installation and diagnostics
 
 `make install` provides the CLI, service and activation files without Qt.

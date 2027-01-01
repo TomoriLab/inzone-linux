@@ -797,7 +797,7 @@ public final class ProfileController: Sendable {
             logger.log("profile verification failed after 40 attempts")
             throw InzoneError.message(
                 "H9 II Game/Chat output latency or DSP availability verification failed: \(lastDiagnostic). "
-                    + "Run with --debug and inspect \(paths.debugLog.path)."
+                    + "Enable INZONE_DEBUG=1 in the control service and inspect \(paths.debugLog.path)."
             )
         }
 

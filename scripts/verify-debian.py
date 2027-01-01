@@ -249,7 +249,7 @@ def check_elf_paths(root: Path) -> int:
                 resolved = (path.parent / value.removeprefix("$ORIGIN").lstrip("/")).resolve()
                 require(resolved.is_relative_to(root), f"ELF runtime path escapes the package: {path.relative_to(root)}")
         for dependency in re.findall(r"\(NEEDED\).*\[([^]]+)\]", dynamic):
-            if path == root / "usr/bin/inzonectl":
+            if path in (root / "usr/bin/inzonectl", root / "usr/bin/inzone-profile"):
                 require(not dependency.startswith(("libswift", "libFoundation", "libQt")),
                         f"Unexpected runtime for the Embedded Swift CLI: {dependency}")
             require("/" not in dependency, f"Absolute ELF dependency in {path.relative_to(root)}: {dependency}")

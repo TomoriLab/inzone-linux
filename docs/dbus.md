@@ -25,7 +25,7 @@ service is required. D-Bus introspection is available at the object path.
 
 The GUI opens a separate connection for each call with a 90-second reply timeout.
 The service executes requests serially and releases the HID device between
-requests. Device writes and direct CLI access wait up to five seconds for the
+requests. Device writes wait up to five seconds for the
 device lock. Background reads never wait for the lock.
 
 ## Methods and notifications
@@ -74,9 +74,8 @@ must reference a regular file of at most 16 MiB. The service takes a bounded
 copy from offset zero without changing the sender's offset. Input seals are
 optional. The service returns Windows exports in sealed memory files.
 
-Clients must refresh periodically to observe changes made through the CLI,
-headset buttons, or automatic switching. Those changes appear in `GetState` but
-do not emit this service's signal.
+Both CLI names use the same service as the GUI. Clients still refresh periodically
+to observe hardware changes and automatic profile switching.
 
 ### Accepted values
 

@@ -19,6 +19,7 @@ final class CommandLineTests: XCTestCase {
         let directory: URL
         let paths: InzonePaths
         let binary: URL
+        let service: URL
         var environment: [String: String]
 
         init(binary source: URL) throws {
@@ -26,6 +27,7 @@ final class CommandLineTests: XCTestCase {
             directory = manager.temporaryDirectory.appendingPathComponent("inzone-command-test-\(UUID().uuidString)")
             paths = InzonePaths(home: directory.appendingPathComponent("desktop user's home"))
             binary = directory.appendingPathComponent("inzone-profile")
+            service = source.deletingLastPathComponent().appendingPathComponent("inzone-service")
             let commands = directory.appendingPathComponent("commands")
             environment = ["HOME": paths.home.path, "PATH": commands.path, "LANG": "C.UTF-8"]
             do {
@@ -99,8 +101,9 @@ final class CommandLineTests: XCTestCase {
             let error = try FileHandle(forWritingTo: errorURL)
             defer { try? output.close(); try? error.close() }
             let process = Process()
-            process.executableURL = binary
-            process.arguments = arguments
+            let script = try XCTUnwrap(Bundle.module.url(forResource: "legacy_command", withExtension: "py", subdirectory: "Fixtures"))
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            process.arguments = [script.path, service.path, binary.path] + arguments
             process.environment = environment
             process.currentDirectoryURL = directory
             process.standardInput = FileHandle.nullDevice
@@ -121,10 +124,13 @@ final class CommandLineTests: XCTestCase {
                 if process.isRunning { _ = Glibc.kill(process.processIdentifier, SIGKILL) }
             }
             process.waitUntilExit()
+            let diagnostic = String(decoding: try Data(contentsOf: errorURL), as: UTF8.self)
+            let notice = "inzone-profile is deprecated. Use inzonectl.\n"
+            XCTAssertTrue(diagnostic.hasPrefix(notice), diagnostic, file: file, line: line)
             let result = CommandResult(
                 status: process.terminationStatus,
                 output: String(decoding: try Data(contentsOf: outputURL), as: UTF8.self),
-                error: String(decoding: try Data(contentsOf: errorURL), as: UTF8.self)
+                error: String(diagnostic.dropFirst(notice.count))
             )
             if timedOut {
                 throw InzoneError.message("CLI command timed out: \(arguments.joined(separator: " "))")
@@ -206,13 +212,12 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
-    func testGlobalDebugFlagWritesLogAndKeepsCommandAvailable() throws {
+    func testLegacyDebugFlagExplainsServiceLoggingAndKeepsCommandAvailable() throws {
         try withFixture { fixture in
             let result = try fixture.command(["--debug", "--status"], allowStandardError: true)
             XCTAssertEqual(result.output, "balanced\n")
-            XCTAssertTrue(result.error.contains("debug mode enabled: command=--status"))
-            let log = try String(contentsOf: fixture.paths.debugLog, encoding: .utf8)
-            XCTAssertTrue(log.contains("debug mode enabled: command=--status"))
+            XCTAssertTrue(result.error.contains("INZONE_DEBUG=1"))
+            XCTAssertTrue(result.error.contains("inzone-control.service"))
         }
     }
 
@@ -520,6 +525,18 @@ final class CommandLineTests: XCTestCase {
                 XCTAssertEqual(result.error, expected, item.field)
                 assertTerminalSafeError(result.error)
             }
+        }
+    }
+
+    func testLegacyDaemonFlagsForwardToSiblingWithoutUsingPATH() throws {
+        try withFixture { fixture in
+            let tools = fixture.directory.appendingPathComponent("inzone-tools")
+            try Data("#!/bin/sh\nprintf '%s\\n' \"$@\"\n".utf8).write(to: tools)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tools.path)
+            fixture.environment["PATH"] = fixture.directory.appendingPathComponent("missing").path
+            XCTAssertEqual(try fixture.command(["--run-filter-chain"]).output, "run-filter-chain\n")
+            XCTAssertEqual(try fixture.command(["--auto-watch"]).output, "auto-watch\n")
+            try fixture.command(["--auto-watch", "extra"], success: false)
         }
     }
 
