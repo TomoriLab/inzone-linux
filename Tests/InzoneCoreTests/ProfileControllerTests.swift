@@ -471,6 +471,42 @@ final class ProfileControllerTests: XCTestCase {
         runner.assertFinished()
     }
 
+    func testInactiveEditsPreserveRoutingAndAutomation() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let runner = ScriptedRunner([])
+        let controller = ProfileController(paths: fixture.paths, runner: runner)
+        let settings = SettingsStore(paths: fixture.paths)
+        let automation = AutomationStore(paths: fixture.paths)
+        try automation.markManual()
+        let token = automation.manualToken()
+        let active = try Data(contentsOf: fixture.paths.activeProfile)
+        let dsp = try Data(contentsOf: fixture.paths.activeDSPProfile)
+        let custom = try controller.createProfile(name: "Alternate", basedOn: "music")
+        try controller.changeOptions("music", updates: ["drc": 2])
+        try controller.changeOptions(custom.identifier.uppercased(), updates: ["drc": 1])
+        XCTAssertEqual(try settings.options("music").drc, 2)
+        XCTAssertEqual(try settings.resolvedProfile(custom.identifier).options.drc, 1)
+        XCTAssertEqual(try Data(contentsOf: fixture.paths.activeProfile), active)
+        XCTAssertEqual(try Data(contentsOf: fixture.paths.activeDSPProfile), dsp)
+        XCTAssertEqual(automation.manualToken(), token)
+        runner.assertFinished()
+    }
+
+    func testInactiveEditsValidateWithoutAnActiveConfiguration() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try FileManager.default.removeItem(at: fixture.paths.activeProfile)
+        let runner = ScriptedRunner([])
+        let controller = ProfileController(paths: fixture.paths, runner: runner)
+        try controller.changeOptions("surround", updates: ["hrtf": "personal"])
+        XCTAssertThrowsError(try controller.changeOptions("surround", updates: ["drc": 4]))
+        XCTAssertEqual(try SettingsStore(paths: fixture.paths).options("surround").hrtf, "personal")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.activeProfile.path))
+        XCTAssertTrue(AutomationStore(paths: fixture.paths).manualToken().isEmpty)
+        runner.assertFinished()
+    }
+
     func testSuccessfulOptionsChangeVerifiesAdditionalDSP() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

@@ -188,7 +188,7 @@ ColumnLayout {
                 visible: page.app.selectedProfile !== null && page.app.selectedProfile.template !== "voice"
                          && framePicker.choices.length > 0 && framePicker.reportedIndex >= 0
                 title: "Game playback frames"
-                description: "Lower values reduce delay. If audio crackles, choose a larger block. Changes apply immediately."
+                description: "Lower values reduce delay. If audio crackles, choose a larger block. Only the active profile changes playback immediately."
                 VerifiedChoiceBox {
                     id: framePicker
                     objectName: "playbackFrames"

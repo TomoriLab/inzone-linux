@@ -1,5 +1,10 @@
 import Foundation
 
+public enum ProfileEditEffect: String, Sendable {
+    case saved
+    case applied
+}
+
 public enum SoundProfileImportMode: Equatable, Sendable {
     case append
     case replace
@@ -85,12 +90,14 @@ public final class ProfileController: Sendable {
         }
     }
 
-    public func changeOptions(_ name: String, updates: [String: Any]) throws {
+    @discardableResult
+    public func changeOptions(_ name: String, updates: [String: Any]) throws -> ProfileEditEffect {
         let lock = try switchLock()
         defer { withExtendedLifetime(lock) {} }
         let settings = SettingsStore(paths: paths)
         let profile = try settings.resolvedProfile(name)
         let nextOptions = try settings.updated(profile.options, with: updates)
+        let active = try statusIfConfigured()?.caseInsensitiveCompare(profile.identifier) == .orderedSame
         let previousSettings = try settings.load()
         let profiles = SoundProfileStore(paths: paths)
         let previousProfiles = try profiles.load()
@@ -101,10 +108,12 @@ public final class ProfileController: Sendable {
         } else {
             try profiles.replaceOptions(profile.identifier, with: nextOptions)
         }
+        guard active else { return .saved }
         var liveState: AppliedProfileState?
         do {
             liveState = try apply(profile.identifier)
             try AutomationStore(paths: paths).markManual()
+            return .applied
         } catch {
             let changeError = error
             var actions: [() throws -> Void] = [

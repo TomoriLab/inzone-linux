@@ -187,7 +187,9 @@ public final class GuiModel {
             errorMessage = ""
             connectionError = false
         }
-        if reply.method != "GetState" {
+        if reply.method == "SetProfileOptions" || reply.method == "ApplyPreset" {
+            notice = "Profile settings saved."
+        } else if reply.method != "GetState" {
             notice = "Changes applied."
         }
     }

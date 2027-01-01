@@ -54,7 +54,8 @@ do not emit this service's signal.
 
 - `SetProfileOptions` accepts the same keys and validation as the CLI: `drc`,
   `output_alc`, `mic_agc`, `hrtf`, `eq`, `eq_enable`, `sound_mode`, and `base_eq`.
-  Updating options applies the selected profile, matching CLI behavior.
+  `SetProfileOptions` and `ApplyPreset` save inactive profiles without switching
+  audio or cancelling automation. Editing the active profile reapplies it.
 - `device_fields` in the state document supplies device field names, allowed
   values, and labels. Device writes use the existing verified HID operations.
   `ambient_level` and `voice_focus` require Ambient Sound mode.
