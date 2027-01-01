@@ -68,14 +68,17 @@ The default download is Sony INZONE Hub **1.0.21.0**. If you already have the
 Debian / Ubuntu:
 ```sh
 sudo apt update
-sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk
+sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk libsystemd-dev
 ```
 
 ### 2. Build and Install
 **Run as a regular user (not root)**:
 ```sh
-# Fetch dependencies, build, and install the complete stack
+# Install audio, CLI, setup tools and the D-Bus service without Qt
 make
+
+# Optional desktop, after installing the Qt build requirements below
+make gui-install
 ```
 
 > **Privilege Note**: Do not run `sudo make`. User-space files (`~/.local/bin`, `~/.config`) are installed under regular user permissions. `sudo` is requested only at the final step for installing udev rules (`/etc/udev/rules.d`) and system LADSPA plugins (`/usr/lib/ladspa`).

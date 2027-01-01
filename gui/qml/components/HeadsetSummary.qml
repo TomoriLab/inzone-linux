@@ -9,7 +9,7 @@ Surface {
     objectName: "headsetSummary"
     readonly property var device: app.device
     readonly property var battery: device.battery ? device.battery.percent : null
-    readonly property bool hasBattery: device.connected === true && Number.isInteger(battery) && battery >= 0 && battery <= 100
+    readonly property bool hasBattery: app.backend.connected && device.connected === true && Number.isInteger(battery) && battery >= 0 && battery <= 100
     padding: app.compactNavigation ? 14 : 20
     contentItem: RowLayout {
         spacing: summary.app.compactNavigation ? 12 : 18
@@ -29,7 +29,7 @@ Surface {
             }
             Text {
                 objectName: "headsetConnection"
-                text: summary.app.state.device_error ? "Headset status unavailable"
+                text: !summary.app.backend.connected || summary.app.state.device_error ? "Headset status unavailable"
                     : summary.app.state.device_stale ? "Headset busy · last known status"
                     : summary.device.connected ? "Connected via USB transceiver" : "Headset disconnected"
                 textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true

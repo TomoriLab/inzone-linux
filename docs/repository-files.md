@@ -55,7 +55,7 @@ execute tests before installation.
 
 | Command | Behavior |
 | --- | --- |
-| `make` or `make install` | Prepare assets, build the stack, and install user files; request `sudo` for the system udev and LADSPA files |
+| `make` or `make install` | Install the Qt-free audio stack, tools and D-Bus service; request `sudo` for the system udev and LADSPA files |
 | `make sync` | Resolve Swift dependencies using `Package.swift` |
 | `make fetch` | Download `INZONEHub_Setup_1.0.21.0.exe` and verify its size and SHA-256 |
 | `make assets` | Prepare filters and EQ tables, the retained payload set, and the analysis inventory |
@@ -63,7 +63,7 @@ execute tests before installation.
 | `make swift-build` | Build the CLI, setup utility, and service with a statically linked Swift runtime |
 | `make swift-test` | Build the DSP plugin and run Swift tests without preparing Sony assets; asset-dependent tests may skip |
 | `make check` or `make test` | Prepare assets, build, and run Swift tests without installing |
-| `make gui-build`, `make gui-test`, `make gui-install` | Build, test, or install the Qt desktop and D-Bus service; see [GUI documentation](gui.md) |
+| `make gui-build`, `make gui-test`, `make gui-install` | Build, test, or install the optional Qt desktop; see [GUI documentation](gui.md) |
 | `make gui-wayland-test` | Run the isolated native Wayland suite; see [Wayland validation](wayland.md) |
 | `make deb` | Build a Debian package with its Swift runtime; see [Debian packaging](debian.md) |
 | `make help` | Print targets and configuration variables |
@@ -119,7 +119,7 @@ Existing managed files are backed up under
 from `~/.config/inzone-h9-ii/`. User setup enables it through
 `~/.config/systemd/user/default.target.wants/`.
 
-On each start, `inzone-profile --run-filter-chain` reads the Intel hybrid
+On each start, `inzone-tools run-filter-chain` reads the Intel hybrid
 `cpu_core` and `cpu_atom` PMU lists. If both are present and disjoint, the
 launcher passes the online performance CPUs allowed by the service to
 PipeWire as `thread.affinity`. Only the INZONE audio data loop uses that mask.

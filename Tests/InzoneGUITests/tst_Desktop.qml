@@ -714,6 +714,13 @@ TestCase {
         desktop.invoke("ActivateProfile", "music", "", 0);
         compare(mockBackend.calls.length, 0);
     }
+    function test_serviceUnavailableDoesNotImplyDeviceDisconnect() {
+        mockBackend.connected = false;
+        mockBackend.stateJSON = "{}";
+        tryCompare(control("headsetConnection"), "text", "Headset status unavailable");
+        verify(control("connectionWarning").visible);
+        verify(control("connectionLabel").text.indexOf("Start the user service") < 0);
+    }
     function test_unknownDisconnectedState() {
         mockBackend.connected = false;
         mockBackend.stateJSON = "{}";

@@ -65,6 +65,28 @@ Window {
         subprocess.run([str(gui)], env=environment, timeout=10, check=True)
         assert calls.read_text().splitlines() == expected + expected + ["--force"]
 
+    # A private session with no activation files must offer an actionable installation step.
+    (directory / "Main.qml").write_text("""import QtQuick
+Window {
+    id: app
+    required property QtObject backend
+    visible: true
+    Component.onCompleted: backend.refresh()
+    Timer {
+        running: true; repeat: true; interval: 20
+        onTriggered: {
+            app.backend.poll()
+            if (app.backend.refreshing) return
+            if (app.backend.connected || app.backend.errorMessage.indexOf("make install") < 0) {
+                console.error(app.backend.errorMessage); Qt.exit(1)
+            } else Qt.quit()
+        }
+    }
+}""")
+    empty = str(prefix / "no-services")
+    subprocess.run(["dbus-run-session", "--", str(gui)], timeout=10, check=True,
+                   env=dict(environment, XDG_DATA_HOME=empty, XDG_DATA_DIRS=empty))
+
     repair = prefix / "libexec/inzone-linux/repair-system"
     repair.parent.mkdir(parents=True)
     repair.write_text("""#!/bin/sh

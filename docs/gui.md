@@ -45,6 +45,7 @@ in `qml6-module-qttest`. To omit tests, pass
 `gui-test`.
 
 ```sh
+make install SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-build SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-test SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-install SWIFT=/path/to/swift/toolchain/usr/bin/swift
@@ -62,9 +63,9 @@ bridge to the separate signal and slot indices in Qt’s private meta-object bui
 | `GUI_CMAKE_FLAGS` | Additional CMake options, such as a Qt installation prefix |
 | `INSTALL_HOME` | Current desktop user's home; installation prefix is `INSTALL_HOME/.local` |
 
-The GUI installation provides the setup utility, the profile command and the DSP
-plugin used by setup. Install the system audio stack and USB access rules as
-described in the repository README. Source-built GUI executables dynamically link
+The Qt-free base install supplies the service, CLI, tools and setup resources.
+Run `make gui-install` to add the desktop executable, QML, menu entry and icon.
+Source-built GUI executables dynamically link
 Qt and the selected Swift toolchain's runtime; keep those libraries installed.
 The service statically links the Swift runtime and dynamically links the system
 sd-bus library.
@@ -200,6 +201,10 @@ holds the lock, the desktop can display the last connected status for up to
 15 seconds. A confirmed disconnect clears that status immediately. Device and
 audio errors are separate from saved profile data, so profiles remain available
 when the headset is absent.
+
+When the service name is unavailable, run `make install` in the source tree or
+reinstall the package. The desktop relies on session D-Bus activation and does
+not require enabling the control unit at login.
 
 ## Validate the build
 

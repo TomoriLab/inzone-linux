@@ -160,35 +160,29 @@ add_custom_target(inzone-gui-setup
     VERBATIM)
 add_dependencies(inzone-gui-setup inzone-service inzone-desktop-dsp)
 add_dependencies(inzone-gui inzone-gui-setup)
-install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs" PATTERN "*.in" EXCLUDE)
-install(DIRECTORY docs/ DESTINATION "${setup_resources}/docs")
-install(FILES README.md DESTINATION "${setup_resources}")
-install(FILES evidence/installer.json DESTINATION "${setup_resources}/evidence")
-if(NOT INZONE_DEBIAN_PACKAGE)
-    install(PROGRAMS "${INZONE_DSP_BINARY}" DESTINATION "${setup_resources}/native")
-endif()
-
-set(INZONE_SERVICE_EXECUTABLE "${CMAKE_INSTALL_FULL_BINDIR}/inzone-service")
-configure_file(configs/dbus/dev.zeroday0619.service.in
-    "${CMAKE_CURRENT_BINARY_DIR}/dev.zeroday0619.service" @ONLY)
-configure_file(configs/systemd/inzone-control.service.in
-    "${CMAKE_CURRENT_BINARY_DIR}/inzone-control.service" @ONLY)
-
 install(TARGETS inzone-gui RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(PROGRAMS "${INZONE_SERVICE_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(DIRECTORY gui/qml/ DESTINATION "${CMAKE_INSTALL_DATADIR}/inzone-linux/gui")
 install(FILES gui/dev.zeroday0619.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES gui/dev.zeroday0619.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/dev.zeroday0619.service"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/dbus-1/services")
+
 if(INZONE_DEBIAN_PACKAGE)
-    set(INZONE_SYSTEMD_USER_DIRECTORY "lib/systemd/user")
-else()
-    set(INZONE_SYSTEMD_USER_DIRECTORY "${CMAKE_INSTALL_DATADIR}/systemd/user")
+    install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs" PATTERN "*.in" EXCLUDE)
+    install(DIRECTORY docs/ DESTINATION "${setup_resources}/docs")
+    install(FILES README.md DESTINATION "${setup_resources}")
+    install(FILES evidence/installer.json DESTINATION "${setup_resources}/evidence")
+    set(INZONE_SERVICE_EXECUTABLE "${CMAKE_INSTALL_FULL_BINDIR}/inzone-service")
+    configure_file(configs/dbus/dev.zeroday0619.service.in
+        "${CMAKE_CURRENT_BINARY_DIR}/dev.zeroday0619.service" @ONLY)
+    configure_file(configs/systemd/inzone-control.service.in
+        "${CMAKE_CURRENT_BINARY_DIR}/inzone-control.service" @ONLY)
+
+    install(PROGRAMS "${INZONE_SERVICE_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/dev.zeroday0619.service"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/dbus-1/services")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/inzone-control.service"
+        DESTINATION lib/systemd/user)
 endif()
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/inzone-control.service"
-    DESTINATION "${INZONE_SYSTEMD_USER_DIRECTORY}")
 
 include(CTest)
 option(INZONE_WAYLAND_TESTS "Run native Wayland tests with an isolated KWin compositor" OFF)

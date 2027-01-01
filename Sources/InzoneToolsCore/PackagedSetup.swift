@@ -96,7 +96,7 @@ public struct PackagedSetup: Sendable {
         let resources = options.resources.standardizedFileURL.resolvingSymlinksInPath()
         let binary = options.binary.standardizedFileURL.resolvingSymlinksInPath()
         guard manager.isExecutableFile(atPath: binary.path) else {
-            throw InzoneError.message("The packaged inzone-profile executable is missing: \(binary.path)")
+            throw InzoneError.message("The packaged inzone-tools executable is missing: \(binary.path)")
         }
         for name in ["configs", "docs", "README.md", "native/inzone_dsp.so"] {
             guard manager.fileExists(atPath: resources.appendingPathComponent(name).path) else {

@@ -156,7 +156,14 @@ finish:
 int inzone_dbus_call(const char *method, const char *first, const char *second,
                     int32_t value, char **response, char **error_message)
 {
+    return inzone_dbus_call_named(method, first, second, value, response, NULL, error_message);
+}
+
+int inzone_dbus_call_named(const char *method, const char *first, const char *second,
+                          int32_t value, char **response, char **error_name, char **error_message)
+{
     if (response) *response = NULL;
+    if (error_name) *error_name = NULL;
     if (error_message) *error_message = NULL;
     const char *signature = method_signature(method);
     if (!response || !signature) return set_error(error_message, -EINVAL, "Unknown D-Bus method.");
@@ -196,7 +203,10 @@ int inzone_dbus_call(const char *method, const char *first, const char *second,
     *response = strdup(text);
     result = *response ? 0 : -ENOMEM;
 finish:
-    if (result < 0) set_error(error_message, result, error.message);
+    if (result < 0) {
+        if (error_name && error.name) *error_name = strdup(error.name);
+        set_error(error_message, result, error.message);
+    }
     sd_bus_error_free(&error);
     sd_bus_message_unref(reply);
     sd_bus_flush_close_unref(bus);

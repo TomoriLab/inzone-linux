@@ -181,12 +181,12 @@ final class PackagedSetupTests: XCTestCase {
             XCTAssertEqual(manifest["name"], "inzone_dsp")
             XCTAssertEqual(manifest["sha256"], try Digests.sha256(file: repository.appendingPathComponent("native/inzone_dsp.so")))
             let unit = try String(contentsOf: home.appendingPathComponent(".config/systemd/user/inzone-profile-auto.service"), encoding: .utf8)
-            XCTAssertTrue(unit.contains("ExecStart=:\"/usr/bin/printf\" --auto-watch"), unit)
+            XCTAssertTrue(unit.contains("ExecStart=:\"/usr/bin/printf\" auto-watch"), unit)
             let filter = try String(
                 contentsOf: home.appendingPathComponent(".config/systemd/user/inzone-filter-chain.service"),
                 encoding: .utf8
             )
-            XCTAssertTrue(filter.contains("ExecStart=:\"/usr/bin/printf\" --run-filter-chain"), filter)
+            XCTAssertTrue(filter.contains("ExecStart=:\"/usr/bin/printf\" run-filter-chain"), filter)
             XCTAssertFalse(filter.contains("CPUAffinity="), filter)
         }
     }

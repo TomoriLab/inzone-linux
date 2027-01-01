@@ -75,8 +75,10 @@ gui-wayland-test:
 	ctest --test-dir "$(GUI_BUILD_DIRECTORY)" --output-on-failure -L wayland
 
 gui-install: gui-build
+	@for tool in inzone-profile inzone-tools inzone-service; do \
+		test -x "$(INSTALL_HOME)/.local/bin/$$tool" || { printf '%s\n' 'Run make install before make gui-install.' >&2; exit 1; }; \
+	done
 	"$(CMAKE)" --install "$(GUI_BUILD_DIRECTORY)"
-	systemctl --user daemon-reload
 
 deb: check-user
 	$(GUI_ENV) "$(CMAKE)" -S "$(CURDIR)" -B "$(DEB_BUILD_DIRECTORY)" -G Ninja \
@@ -87,19 +89,19 @@ deb: check-user
 
 help:
 	@printf '%s\n' \
-		'make / make install  Download assets, build Swift, and install the CLI, DSP, and configs.' \
+		'make / make install  Download assets, build Swift, and install the CLI, service, DSP, and configs.' \
 		'make sync            Resolve the Swift package dependencies.' \
 		'make fetch           Download and verify the pinned installer only.' \
 		'make assets          Download and extract the required runtime assets.' \
 		'make native-build    Build the LADSPA DSP plugin with Embedded Swift.' \
-		'make swift-build     Build inzone-profile and inzone-tools with a statically linked Swift runtime.' \
+		'make swift-build     Build the CLI, tools and service with a statically linked Swift runtime.' \
 		'make swift-test      Run Swift unit tests without preparing vendor assets.' \
 		'make build           Prepare assets and build the Swift executables and DSP plugin.' \
 		'make check / test    Prepare assets, build, and run Swift tests without installing.' \
 		'make gui-build       Build the Qt Quick desktop and Swift D-Bus service.' \
 		'make gui-test        Build and smoke-test the desktop interface.' \
 		'make gui-wayland-test Run native Wayland tests with an isolated KWin compositor.' \
-		'make gui-install     Install the desktop and D-Bus service under INSTALL_HOME/.local.' \
+		'make gui-install     Install the optional Qt desktop after make install.' \
 		'make deb             Build the complete Debian package for the build distribution.' \
 		'' \
 		'Variables: INSTALL_HOME=$$HOME, FETCH_FLAGS=' \

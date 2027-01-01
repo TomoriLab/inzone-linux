@@ -171,7 +171,50 @@ final class InstallationTests: XCTestCase {
         guard let path = ["/usr/bin/printf", "/bin/printf"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw XCTSkip("The installation fixture requires a printf executable.")
         }
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: fixture.binary)
+        for target in [fixture.binary, fixture.directory.appendingPathComponent("inzone-tools"),
+                       fixture.directory.appendingPathComponent("inzone-service")] {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: target)
+        }
+    }
+
+    func testBaseInstallIncludesControlServiceWithoutEnablingIt() throws {
+        try requireAssets()
+        try fixture { fixture in
+            try installFixtureExecutable(fixture)
+            try installUser(fixture)
+            let prefix = fixture.home.appendingPathComponent(".local")
+            for name in ["inzone-profile", "inzone-tools", "inzone-service"] {
+                XCTAssertTrue(FileManager.default.isExecutableFile(atPath: prefix.appendingPathComponent("bin/" + name).path))
+            }
+            let activation = try String(contentsOf: prefix.appendingPathComponent(
+                "share/dbus-1/services/dev.zeroday0619.service"
+            ), encoding: .utf8)
+            XCTAssertTrue(activation.contains("SystemdService=inzone-control.service"))
+            XCTAssertTrue(activation.contains("/.local/bin/inzone-service"))
+            let unit = try String(contentsOf: prefix.appendingPathComponent(
+                "share/systemd/user/inzone-control.service"
+            ), encoding: .utf8)
+            XCTAssertTrue(unit.contains("BusName=dev.zeroday0619"))
+            XCTAssertTrue(unit.contains("/.local/bin/inzone-service"))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(
+                ".config/systemd/user/default.target.wants/inzone-control.service"
+            ).path))
+            for name in ["README.md", "configs/filter-chain.conf", "native/inzone_dsp.so", "evidence/installer.json"] {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: prefix.appendingPathComponent(
+                    "share/inzone-linux/setup/" + name
+                ).path))
+            }
+        }
+    }
+
+    func testMissingServiceStopsBaseInstallBeforeWriting() throws {
+        try requireAssets()
+        try fixture { fixture in
+            try installFixtureExecutable(fixture)
+            try FileManager.default.removeItem(at: fixture.directory.appendingPathComponent("inzone-service"))
+            XCTAssertThrowsError(try installUser(fixture)) { XCTAssertTrue($0.localizedDescription.contains("inzone-service")) }
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: fixture.home.path).isEmpty)
+        }
     }
 
     func testMissingOrNonExecutableBinaryDoesNotModifyHome() throws {
@@ -962,7 +1005,7 @@ final class InstallationTests: XCTestCase {
                 try Data(contentsOf: root.appendingPathComponent("configs/systemd/inzone-filter-chain.service"))
             )
             let filter = try String(contentsOf: filterEnableLink, encoding: .utf8)
-            XCTAssertTrue(filter.contains("ExecStart=\"%h/.local/bin/inzone-profile\" --run-filter-chain"), filter)
+            XCTAssertTrue(filter.contains("ExecStart=\"%h/.local/bin/inzone-tools\" run-filter-chain"), filter)
             XCTAssertFalse(filter.contains("CPUAffinity="), filter)
             let active = try profileConfiguration(fixture.home.appendingPathComponent(
                 ".config/wireplumber/wireplumber.conf.d/51-inzone-h9-ii.conf"
@@ -999,7 +1042,8 @@ final class InstallationTests: XCTestCase {
             for name in ["python", "venv"] {
                 XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(".local/share/inzone-linux/\(name)").path))
             }
-            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: executable.deletingLastPathComponent().path), ["inzone-profile"])
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: executable.deletingLastPathComponent().path).sorted(),
+                           ["inzone-profile", "inzone-service", "inzone-tools"])
             XCTAssertEqual(try String(contentsOf: unrelated, encoding: .utf8), "unrelated user configuration\n")
             let homeOwner = try FileManager.default.attributesOfItem(atPath: fixture.home.path)[.ownerAccountID] as? NSNumber
             let executableOwner = attributes[.ownerAccountID] as? NSNumber
@@ -1353,7 +1397,12 @@ final class InstallationTests: XCTestCase {
             throw XCTSkip("Run make swift-build, or set INZONE_TEST_BINARY to the built Swift executable.")
         }
         try fixture { fixture in
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: fixture.binary)
+            let source = URL(fileURLWithPath: path)
+            try FileManager.default.copyItem(at: source, to: fixture.binary)
+            for name in ["inzone-tools", "inzone-service"] {
+                try FileManager.default.copyItem(at: source.deletingLastPathComponent().appendingPathComponent(name),
+                                                 to: fixture.directory.appendingPathComponent(name))
+            }
             try install(fixture)
             try FileManager.default.removeItem(at: fixture.binary)
             let executable = fixture.home.appendingPathComponent(".local/bin/inzone-profile")

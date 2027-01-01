@@ -20,7 +20,7 @@ install(PROGRAMS packaging/debian/repair-system DESTINATION libexec/inzone-linux
 install(FILES packaging/debian/dev.zeroday0619.inzone.policy DESTINATION share/polkit-1/actions)
 foreach(unit IN ITEMS inzone-profile-auto.service inzone-filter-chain.service)
     file(READ "${CMAKE_SOURCE_DIR}/configs/systemd/${unit}" unit_contents)
-    string(REPLACE "%h/.local/bin/inzone-profile" "/usr/bin/inzone-profile" unit_contents "${unit_contents}")
+    string(REPLACE "%h/.local/bin/inzone-tools" "/usr/bin/inzone-tools" unit_contents "${unit_contents}")
     file(WRITE "${CMAKE_BINARY_DIR}/${unit}" "${unit_contents}")
     install(FILES "${CMAKE_BINARY_DIR}/${unit}" DESTINATION lib/systemd/user)
 endforeach()

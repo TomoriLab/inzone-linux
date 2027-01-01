@@ -248,7 +248,7 @@ ApplicationWindow {
                             objectName: "connectionWarning"
                             visible: !backend.connected && window.showingControls
                             radius: 6; color: theme.errorSurface; border.color: theme.border
-                            Text { textFormat: Text.PlainText; id: connectionLabel; anchors.fill: parent; anchors.margins: 16; text: "The INZONE service is unavailable. Start the user service, then select Refresh."; color: theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                            Text { textFormat: Text.PlainText; id: connectionLabel; objectName: "connectionLabel"; anchors.fill: parent; anchors.margins: 16; text: "The INZONE service is unavailable. Check the installation and select Refresh."; color: theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
                         }
                         Rectangle {
                             Layout.fillWidth: true

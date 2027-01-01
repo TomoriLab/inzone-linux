@@ -9,6 +9,8 @@ struct InzoneToolsCommand {
     static let help = """
     Usage: inzone-tools COMMAND [OPTIONS]
 
+    run-filter-chain    Launch the dedicated PipeWire filter chain
+    auto-watch          Watch process associations and switch profiles
     fetch               Download, verify, extract, and decode the pinned Sony assets
       --installer FILE --offline --download-only --ilspycmd FILE
       The installed command checks the setup cache and the desktop Downloads folder, then downloads from Sony.
@@ -85,6 +87,12 @@ struct InzoneToolsCommand {
         let destination = options.url("output") ?? repository.appendingPathComponent("assets")
 
         switch command {
+        case "run-filter-chain":
+            try options.validate(values: [])
+            try FilterChainLauncher.run(paths: paths)
+        case "auto-watch":
+            try options.validate(values: [])
+            try AutomationStore(paths: paths).watch(controller: ProfileController(paths: paths))
         case "fetch":
             try options.validate(values: ["repository", "installer", "ilspycmd"], switches: ["offline", "download-only"])
             let checkout = FileManager.default.fileExists(atPath: repository.appendingPathComponent("Package.swift").path)
@@ -144,7 +152,7 @@ struct InzoneToolsCommand {
             try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["auto", "download", "force"])
             try await PackagedSetup(options: PackagedSetupOptions(
                 resources: options.url("resources") ?? packageResources,
-                binary: executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"),
+                binary: executable,
                 home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download"),
                 installer: options.url("installer"), force: options.switches.contains("force"), automatic: options.switches.contains("auto")
             )).run()
@@ -282,6 +290,9 @@ struct InzoneToolsCommand {
         let runner = SystemCommandRunner()
         do {
             _ = try runner.run(["systemctl", "--user", "daemon-reload"], input: nil, timeout: 30)
+            _ = try runner.run(
+                ["systemctl", "--user", "try-restart", "inzone-control.service"], input: nil, timeout: 30
+            )
             if migrateLegacyDSP {
                 // Existing daemon-owned filter modules remain loaded until the main PipeWire process restarts.
                 _ = try runner.run([

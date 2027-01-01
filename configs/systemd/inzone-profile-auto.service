@@ -6,7 +6,7 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-ExecStart="%h/.local/bin/inzone-profile" --auto-watch
+ExecStart="%h/.local/bin/inzone-tools" auto-watch
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=60
