@@ -177,6 +177,14 @@ final class InstallationTests: XCTestCase {
         }
     }
 
+    func testActivationCommandKeepsPathInOneServiceEntry() {
+        let file = URL(fileURLWithPath: "/tmp/user's $HOME\\folder\nExec=ignored\tspace/.local/bin/inzone-service")
+        let command = Installer.activationCommand(file)
+        XCTAssertFalse(command.contains("\n"))
+        XCTAssertFalse(command.contains("\t"))
+        XCTAssertEqual(command, #"'/tmp/user'\\''s $HOME\\folder\nExec=ignored\tspace/.local/bin/inzone-service'"#)
+    }
+
     func testBaseInstallIncludesControlServiceWithoutEnablingIt() throws {
         try requireAssets()
         try fixture { fixture in
@@ -195,7 +203,7 @@ final class InstallationTests: XCTestCase {
                 "share/systemd/user/inzone-control.service"
             ), encoding: .utf8)
             XCTAssertTrue(unit.contains("BusName=dev.zeroday0619"))
-            XCTAssertTrue(unit.contains("/.local/bin/inzone-service"))
+            XCTAssertTrue(unit.contains(#"ExecStart=:"%h/.local/bin/inzone-service""#))
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(
                 ".config/systemd/user/default.target.wants/inzone-control.service"
             ).path))
@@ -204,6 +212,23 @@ final class InstallationTests: XCTestCase {
                     "share/inzone-linux/setup/" + name
                 ).path))
             }
+            let paths = InzonePaths(home: fixture.home)
+            try Installer(
+                options: InstallOptions(
+                    repository: prefix.appendingPathComponent("share/inzone-linux/setup"), home: fixture.home,
+                    binary: prefix.appendingPathComponent("bin/inzone-tools"),
+                    payload: root.appendingPathComponent("analysis/payload"), expectedPluginSHA256: try pluginDigest(),
+                    installExecutable: false, assetsDirectory: root.appendingPathComponent("assets")
+                ), effectiveUserID: Glibc.geteuid()
+            ).run()
+            let filter = try String(contentsOf: fixture.home.appendingPathComponent(
+                ".config/systemd/user/inzone-filter-chain.service"
+            ), encoding: .utf8)
+            XCTAssertTrue(filter.contains("%h/.local/bin/inzone-tools"))
+            let plugin = try JSONSupport.decode(Data(contentsOf: paths.assetsDirectory.appendingPathComponent(
+                "plugin.json"
+            ))) as? [String: String]
+            XCTAssertEqual(plugin?["name"], "inzone_dsp_" + String(try pluginDigest().prefix(16)))
         }
     }
 

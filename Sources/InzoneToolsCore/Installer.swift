@@ -264,7 +264,7 @@ public struct Installer {
             }
             for (destination, command) in [(unit, "auto-watch"), (filterUnit, "run-filter-chain")] {
                 let source = repository.appendingPathComponent("configs/systemd/\(destination.lastPathComponent)")
-                if options.installExecutable {
+                if options.installExecutable || localSetup {
                     try copy(source, to: destination)
                 } else {
                     let template = try String(contentsOf: source, encoding: .utf8)
@@ -329,13 +329,14 @@ public struct Installer {
         let unit = try String(contentsOf: repository.appendingPathComponent(
             "configs/systemd/inzone-control.service.in"
         ), encoding: .utf8)
-        let systemd = try Self.packagedServiceUnit(unit, executable: service, command: "")
+        // Let the user manager resolve the home directory without parsing its bytes as unit syntax.
+        let systemd = unit.replacingOccurrences(of: "@INZONE_SERVICE_EXECUTABLE@", with: #":"%h/.local/bin/inzone-service""#)
         let activation = try String(contentsOf: repository.appendingPathComponent(
             "configs/dbus/dev.zeroday0619.service.in"
         ), encoding: .utf8)
-        let escaped = service.path.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let dbus = activation.replacingOccurrences(of: "@INZONE_SERVICE_EXECUTABLE@", with: "\"\(escaped)\"")
+        let dbus = activation.replacingOccurrences(
+            of: "@INZONE_SERVICE_EXECUTABLE@", with: Self.activationCommand(service)
+        )
         try write(Data(systemd.utf8), to: share.appendingPathComponent("systemd/user/inzone-control.service"))
         try write(Data(dbus.utf8), to: share.appendingPathComponent("dbus-1/services/dev.zeroday0619.service"))
 
@@ -346,6 +347,15 @@ public struct Installer {
         }
         try mergeDirectory(repository.appendingPathComponent("docs"), into: setup.appendingPathComponent("docs"))
         try write(plugin, to: setup.appendingPathComponent("native/inzone_dsp.so"), permissions: 0o755)
+    }
+
+    static func activationCommand(_ executable: URL) -> String {
+        // D-Bus unescapes the service file before splitting Exec into arguments.
+        let argument = "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return argument.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
     }
 
     static func packagedServiceUnit(_ template: String, executable: URL, command: String) throws -> String {
