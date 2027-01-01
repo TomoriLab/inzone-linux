@@ -716,6 +716,10 @@ TestCase {
         compare(mockBackend.calls.length, 0);
     }
     function test_deleteDialogHasKeyboardFocus() {
+        var state = fixture();
+        state.profiles.push({id: "studio", name: "Studio", built_in: false, options: state.profiles[0].options});
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.selectedProfileId = "studio";
         desktop.confirmDeleteProfile();
         wait(30);
         tryCompare(control("deleteProfileDialog"), "activeFocus", true);
@@ -859,6 +863,51 @@ TestCase {
         mockBackend.errorMessage = "Microphone volume could not be applied.";
         mockBackend.busy = false;
         compare(volume.value, 70);
+    }
+    function test_profileDialogCannotRetargetAfterRemoval_data() {
+        return [{tag: "create", operation: "create"}, {tag: "rename", operation: "rename"},
+                {tag: "delete", operation: "delete"}];
+    }
+    function test_profileDialogCannotRetargetAfterRemoval(data) {
+        var state = fixture();
+        state.active_profile = data.operation === "create" ? "original" : "balanced";
+        state.profiles.push({id: "studio", name: "Studio", built_in: false, options: state.profiles[0].options});
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.selectedProfileId = "studio";
+        if (data.operation === "delete") desktop.confirmDeleteProfile();
+        else desktop.openProfileDialog(data.operation === "rename");
+        var dialog = control(data.operation === "delete" ? "deleteProfileDialog" : "profileDialog");
+        tryCompare(dialog, "visible", true);
+        if (data.operation !== "delete") control("profileNameField").text = "Recording";
+        state.profiles.pop();
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "balanced");
+        if (dialog.visible) dialog.accept();
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_appRuleRetainsExplicitProfileAcrossRefresh() {
+        desktop.currentPage = 3;
+        var picker = control("applicationProfileSelector");
+        picker.currentIndex = 1;
+        picker.activated(1);
+        compare(picker.currentValue, "music");
+        var state = fixture();
+        state.profiles[1].name = "Music renamed";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentValue", "music");
+        state.profiles.pop();
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentIndex", -1);
+    }
+    function test_refreshPreservesTheDisplayedSelection() {
+        desktop.selectedProfileId = "music";
+        var picker = control("profileSelector");
+        tryCompare(picker, "currentValue", "music");
+        var state = fixture();
+        state.profiles[0].name = "Balanced renamed";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentValue", "music");
+        compare(desktop.selectedProfileId, "music");
     }
     function test_profileDialogKeyboardCancel() {
         desktop.openProfileDialog(false);
