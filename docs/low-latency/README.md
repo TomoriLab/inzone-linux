@@ -1,21 +1,22 @@
 # Game playback on the INZONE H9 II
 
-Open **Sound → Sound processing → Game playback frames**. Start at **64**.
-If you hear clicks under load, try **128** and then **256**. A larger block
-gives the system more time to finish each cycle at the cost of more delay.
-It does not improve the resolution of the audio.
+Open **Sound → Sound processing → Game playback frames**. Select **Use
+template default** to inherit 128 frames for FPS, 512 for Music or 256 for
+Balanced and Surround. Custom profiles inherit the same values from their
+routing templates. A larger block gives the system more time per cycle at
+the cost of more delay.
 
 The selector saves the value and reapplies it only if the profile is active.
 Switching profiles or changing the active block size can briefly interrupt playback
-and calls. Voice profiles use Chat and have no Game selector. Existing profiles
-without a saved value use 64 on their next activation.
+and calls. Voice profiles use Chat and have no Game selector. Saved values,
+including 64 from earlier installations, remain explicit overrides.
 
 To set the value from the command line, specify a built-in profile or a custom
 profile identifier.
 
 ```sh
 inzone-profile --set surround playback_frames 128
-inzone-profile --set surround playback_frames 64
+inzone-profile --set surround playback_frames null
 ```
 
 ## What a frame measures
@@ -27,7 +28,7 @@ frames per second at 48 kHz.
 | Requested frames | Time per cycle | H9 II hardware periods |
 | ---: | ---: | ---: |
 | 32 (experimental) | 0.67 ms | 3 |
-| 64 (default) | 1.33 ms | 3 |
+| 64 | 1.33 ms | 3 |
 | 128 | 2.67 ms | 6 |
 | 256 | 5.33 ms | 11 |
 | 512 | 10.67 ms | 22 |

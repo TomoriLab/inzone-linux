@@ -363,9 +363,7 @@ public struct SonyPresets {
             "DynamicRangeCompression": Self.compressionEnums[options.drc],
             Self.templateProfileField: templateProfile,
         ]
-        if options.playbackFrames != ProfileOptions.defaultPlaybackFrames {
-            item[Self.playbackFramesField] = options.playbackFrames
-        }
+        item[Self.playbackFramesField] = options.playbackFrames
         for (field, gain) in zip(Self.fields, options.equalizer) {
             item["EQGain_" + field] = Int(gain)
         }
@@ -382,7 +380,7 @@ public struct SonyPresets {
         return nil
     }
 
-    private static func setCaseInsensitive(_ key: String, value: Any, in fields: inout [String: Any]) {
+    private static func setCaseInsensitive(_ key: String, value: Any?, in fields: inout [String: Any]) {
         let matches = fields.keys.filter { $0.caseInsensitiveCompare(key) == .orderedSame }
         for existing in matches {
             fields.removeValue(forKey: existing)

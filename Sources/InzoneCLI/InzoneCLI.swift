@@ -49,7 +49,7 @@ struct InzoneCommand {
 
     DSP keys: drc (0..2), output_alc, mic_agc, hrtf, eq, eq_enable,
               sound_mode, base_eq, playback_frames. Boolean values use JSON true or false.
-    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices) (default \(ProfileOptions.defaultPlaybackFrames)).
+    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices). Use null to inherit the template.
     EQ: ten integer gains from -12 to 12 dB, ordered from 31.5 Hz to 16 kHz.
     """
 

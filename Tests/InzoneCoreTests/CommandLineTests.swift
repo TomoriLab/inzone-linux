@@ -239,6 +239,16 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
+    func testExplicitPlaybackOverrideResetsToTemplate() throws {
+        try withFixture { fixture in
+            try fixture.command(["--set", "music", "playback_frames", "64"])
+            XCTAssertEqual(try fixture.settings()["music"]?["playback_frames"] as? Int, 64)
+            try fixture.command(["--set", "music", "playback_frames", "null"])
+            XCTAssertNil(try fixture.settings()["music"]?["playback_frames"])
+            XCTAssertEqual(try SettingsStore(paths: fixture.paths).resolvedProfile("music").gameFrames, 512)
+        }
+    }
+
     func testPresetSavesInactiveProfileWithoutActivatingIt() throws {
         try withFixture { fixture in
             let path = fixture.paths.assetsDirectory.appendingPathComponent("sony-presets.json")

@@ -66,7 +66,7 @@ public struct GraphRenderer: Sendable {
                 throw InzoneError.message("Invalid ALSA monitor rules")
             }
             // Apply this after the template so Chat and the microphone retain their original settings.
-            alsaRules.append(Self.gamePlaybackRule(frames: options.playbackFrames))
+            alsaRules.append(Self.gamePlaybackRule(frames: resolved.gameFrames))
             config["monitor.alsa.rules"] = alsaRules
         }
         var softwareGraphs: [[String: Any]] = []
@@ -77,13 +77,13 @@ public struct GraphRenderer: Sendable {
             }
             softwareGraphs = try InputChannelLayout.allCases.map {
                 try buildSurround(
-                    assets: assets, plugin: paths.pluginURL, layout: $0, playbackFrames: options.playbackFrames
+                    assets: assets, plugin: paths.pluginURL, layout: $0, playbackFrames: resolved.gameFrames
                 )
             }
         } else if includeVirtualSinks, !resolved.isVoice {
             softwareGraphs = try InputChannelLayout.allCases.map {
                 try buildDownmix(
-                    assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: $0, playbackFrames: options.playbackFrames
+                    assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: $0, playbackFrames: resolved.gameFrames
                 )
             }
         }
@@ -179,7 +179,7 @@ public struct GraphRenderer: Sendable {
 
     public func buildDownmix(
         assets: URL, plugin: URL, layout: InputChannelLayout = .sevenPointOne,
-        playbackFrames: Int = ProfileOptions.defaultPlaybackFrames
+        playbackFrames: Int = ProfileOptions.defaultFrames(for: "balanced")
     ) throws -> [String: Any] {
         let assets = assets.standardizedFileURL.resolvingSymlinksInPath()
         let plugin = plugin.standardizedFileURL.resolvingSymlinksInPath()
@@ -248,7 +248,7 @@ public struct GraphRenderer: Sendable {
     public func buildSurround(
         assets: URL, plugin: URL, drc: Int = 0,
         layout: InputChannelLayout = .sevenPointOne,
-        playbackFrames: Int = ProfileOptions.defaultPlaybackFrames
+        playbackFrames: Int = ProfileOptions.defaultFrames(for: "surround")
     ) throws -> [String: Any] {
         let assets = assets.standardizedFileURL.resolvingSymlinksInPath()
         let plugin = plugin.standardizedFileURL.resolvingSymlinksInPath()

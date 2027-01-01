@@ -629,6 +629,26 @@ TestCase {
         tryCompare(picker, "currentIndex", 3);
         compare(mockBackend.calls.length, 2);
     }
+    function test_playbackFramesCanInheritOrOverrideTheSameValue() {
+        var state = fixture();
+        var profile = state.profiles[0];
+        profile.template_playback_frames = 256;
+        profile.playback_frames_inherited = true;
+        profile.options.playback_frames = 256;
+        mockBackend.stateJSON = JSON.stringify(state);
+        var picker = control("playbackFrames");
+        tryCompare(picker, "count", 6);
+        tryCompare(picker, "currentIndex", 5);
+        verify(picker.currentText.indexOf("Use template default") >= 0);
+        picker.activated(3);
+        compare(JSON.parse(mockBackend.calls[0].second), {playback_frames: 256});
+        profile.playback_frames_inherited = false;
+        mockBackend.stateJSON = JSON.stringify(state);
+        mockBackend.busy = false;
+        tryCompare(picker, "currentIndex", 3);
+        picker.activated(5);
+        compare(JSON.parse(mockBackend.calls[1].second), {playback_frames: null});
+    }
     function test_playbackFramesHiddenForVoiceAndOlderService() {
         var picker = control("playbackFrames");
         var state = fixture();

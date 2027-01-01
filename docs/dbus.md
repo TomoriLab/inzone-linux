@@ -55,7 +55,8 @@ do not emit this service's signal.
 ### Accepted values
 
 - `SetProfileOptions` accepts the same keys and validation as the CLI: `drc`,
-  `output_alc`, `mic_agc`, `hrtf`, `eq`, `eq_enable`, `sound_mode`, and `base_eq`.
+  `output_alc`, `mic_agc`, `hrtf`, `eq`, `eq_enable`, `sound_mode`, `base_eq`, and `playback_frames`.
+  Set `playback_frames` to JSON `null` to clear an override.
   `SetProfileOptions` and `ApplyPreset` save inactive profiles without switching
   audio or cancelling automation. Editing the active profile reapplies it.
 - `device_fields` in the state document supplies device field names, allowed
@@ -85,6 +86,7 @@ previous state and display the diagnostic.
 | `version` | Integer schema version |
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
+| `playback_frame_choices` | Allowed numeric frame sizes. Each profile reports `template_playback_frames`, `playback_frames_inherited` and the resolved `options.playback_frames`. These per-profile values replace the global `default_playback_frames`. |
 | `presets` | Object mapping Sony preset identifiers to display names |
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |

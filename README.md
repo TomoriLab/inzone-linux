@@ -100,9 +100,11 @@ inzone-profile surround
 
 The Sony spatial audio stack is now active.
 
-Game playback defaults to **64 frames at 48 kHz**. Choose **Sound → Sound
-processing → Game playback frames** to change the request for a profile.
-If playback crackles, try 128 frames. See [Game playback on the H9 II](docs/low-latency/README.md).
+Game playback inherits the routing template at 48 kHz. FPS uses 128 frames,
+Music uses 512 and Balanced and Surround use 256. A saved value, including
+64, overrides the template. Choose **Sound → Sound processing → Game playback
+frames → Use template default** to clear the override.
+See [Game playback on the H9 II](docs/low-latency/README.md).
 
 ---
 
@@ -404,8 +406,8 @@ not an unrestricted byte-for-byte identity operation. Windows collection files
 are limited to 16 MiB and 256 entries. Linux-only options that cannot be represented
 without loss cause export to fail instead of being silently dropped.
 
-A nondefault Game block size is stored in the Linux extension
-`x-inzone-linux-playback-frames`. A missing field uses the default of 64.
+The Linux extension `x-inzone-linux-playback-frames` stores explicit Game block
+sizes, including 64. A profile without that field inherits its template.
 
 Acceptance by INZONE Hub and preservation of the Linux extensions
 after Hub loads and saves the file remain `Verification required`. When a unique

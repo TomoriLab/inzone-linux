@@ -83,6 +83,14 @@ final class PresetsTests: XCTestCase {
             let resetFile = directory.appendingPathComponent("reset.json")
             try presets.exportWindowsCollection(records, to: resetFile)
             XCTAssertEqual(try presets.importWindowsCollection(resetFile).first?.options, records[0].options)
+            let saved = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: resetFile)) as? [[String: Any]])
+            XCTAssertEqual(saved.first?["x-inzone-linux-playback-frames"] as? Int, 64)
+            records[0].options.playbackFrames = nil
+            let inherited = directory.appendingPathComponent("inherited.json")
+            try presets.exportWindowsCollection(records, to: inherited)
+            let cleaned = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: inherited)) as? [[String: Any]])
+            XCTAssertNil(cleaned.first?["x-inzone-linux-playback-frames"])
+            XCTAssertNil(try presets.importWindowsCollection(inherited).first?.options.playbackFrames)
         }
     }
 
