@@ -43,7 +43,8 @@ gui
 ```
 
 - No arguments and `--help` print usage. `gui` launches the desktop executable
-  next to the client.
+  next to the client. It detaches from all three standard streams so programs
+  capturing the client output can finish immediately.
 - `profile set` accepts one JSON value. Quote strings for both the shell and
   JSON, for example `inzonectl profile set music sound_mode '"standard"'`.
 - `host set playback_volume 35` verifies the current INZONE output before
@@ -61,7 +62,7 @@ gui
   each. The client sends descriptors over the session bus. `--replace`
   explicitly authorizes replacing existing personal filters.
 - The client writes exports through a temporary file in the destination
-  directory. Exported files have mode 0600.
+  directory. Missing parents are created with mode 0700. Exported files have mode 0600.
 
 ## Script interface
 
@@ -79,7 +80,15 @@ The following examples show a successful profile creation and a busy service.
 
 Use `data` for the selected result. Profile and Windows lists are arrays.
 `status` returns the full state. A successful observation of a disconnected
-headset is a successful query.
+headset is a successful query. A device or automation read failure returns
+exit 1. Cached device results include `device_stale` and `device_age_ms`.
+Host queries with no usable levels fail when the backend reports an error.
+Partial results keep the available levels and write the diagnostic to stderr.
+If output fails, check state before repeating any command that changes data.
+
+An older service cannot accept the result-bearing profile commands. Update
+the service and restart it before retrying. A missing creation ID, malformed
+reply or lost connection after a write is an uncertain outcome (exit 5).
 
 | Exit | Meaning |
 | ---: | --- |
@@ -94,7 +103,10 @@ headset is a successful query.
 
 `inzone-profile` translates legacy flags to the same Embedded Swift request
 code. It keeps the original stdout formats and reports deprecation on stderr.
-The compatibility command exits with 1 on failure. Use `inzonectl --json`
+The compatibility command keeps the multiline JSON layout and exits with 1
+on failure. Its `--gui` mode waits for the desktop and also checks
+`~/.local/bin` when no sibling is available. `--auto-config` reads saved rules
+even when the running state of the automation unit is unavailable. Use `inzonectl --json`
 for detailed status codes.
 
 | Legacy invocation | Current command |

@@ -46,7 +46,7 @@ public func callFull(
     var status = sd_bus_open_user(&bus)
     if status < 0 { return failure(status, nil, to: errorMessage) }
     status = sd_bus_message_new_method_call(
-        bus, &request, ControlBus.name, ControlBus.path, ControlBus.interface, method
+        bus, &request, ControlBus.name, ControlBus.path, ControlBus.interface, cString(signature.wireName)
     )
     if status < 0 { return failure(status, nil, to: errorMessage) }
     var argument = value
@@ -72,8 +72,16 @@ public func callFull(
     }
     status = sd_bus_call(bus, request, 90_000_000, &error, &reply)
     if status < 0 {
-        if let name = error.name { errorName?.pointee = strdup(name) }
+        if let name = error.name {
+            errorName?.pointee = strdup(name)
+        } else {
+            errorName?.pointee = strdup("dev.zeroday0619.Error.TransportFailure")
+        }
         return failure(status, error.message, to: errorMessage)
+    }
+    var decoded = false
+    defer {
+        if !decoded { errorName?.pointee = strdup("dev.zeroday0619.Error.InvalidReply") }
     }
     guard sd_bus_message_has_signature(reply, cString(signature.output)) > 0 else {
         return failure(-EBADMSG, cString("Unexpected D-Bus reply signature."), to: errorMessage)
@@ -94,5 +102,6 @@ public func callFull(
         guard let copy = strdup(json) else { return failure(-ENOMEM, nil, to: errorMessage) }
         response?.pointee = copy
     }
+    decoded = true
     return 0
 }

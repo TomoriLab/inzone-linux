@@ -185,9 +185,25 @@ public final class ControlDispatcher {
 
     public init(backend: any ControlBackend) { self.backend = backend }
 
-    public func pendingState() throws -> String? {
-        guard backend.hasPendingState() else { return nil }
-        return try JSONSupport.encode(backend.state(), pretty: false)
+    private var retryStateAfter: TimeInterval?
+
+    public func pendingState(now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> String? {
+        // Draining the observation queue consumes its change flag. Keep the
+        // request pending until a complete signal payload can be assembled.
+        let changed = backend.hasPendingState()
+        if let deadline = retryStateAfter {
+            guard now >= deadline else { return nil }
+        } else if !changed {
+            return nil
+        }
+        do {
+            let payload = try JSONSupport.encode(backend.state(), pretty: false)
+            retryStateAfter = nil
+            return payload
+        } catch {
+            retryStateAfter = now + 1
+            throw error
+        }
     }
 
     public func dispatch(_ request: ControlRequest) throws -> ControlReply {
@@ -266,6 +282,8 @@ public final class LiveControlBackend: ControlBackend {
         } catch { profileError = error.localizedDescription }
         var state: [String: Any] = [
             "version": 1,
+            "supports_inactive_edits": true,
+            "supports_playback_volume": true,
             "active_profile": activeProfile,
             "profile_error": profileError,
             "profiles": profiles,
@@ -277,20 +295,29 @@ public final class LiveControlBackend: ControlBackend {
             },
             "host_levels": [String: Int](),
             "device_error": "", "audio_error": "", "automation_error": "",
+            "automation_rules_error": "", "automation_status_error": "",
         ]
         var automation: [String: Any] = ["enabled": false, "rules": [[String: Any]]()]
         do {
             automation["rules"] = try AutomationStore(paths: paths).load().map { rule -> [String: Any] in
                 ["app": rule.app, "profile": rule.profile, "priority": rule.priority]
             }
-            if !offline {
+        } catch {
+            state["automation_rules_error"] = error.localizedDescription
+            state["automation_error"] = error.localizedDescription
+        }
+        if !offline {
+            do {
                 let status = try runner.run(
                     ["systemctl", "--user", "show", AutomationStore.unit, "--property=UnitFileState", "--value"],
                     input: nil, timeout: 5
                 ).trimmingCharacters(in: .whitespacesAndNewlines)
                 automation["enabled"] = ["enabled", "enabled-runtime"].contains(status)
+            } catch {
+                state["automation_status_error"] = error.localizedDescription
+                if state["automation_error"] as? String == "" { state["automation_error"] = error.localizedDescription }
             }
-        } catch { state["automation_error"] = error.localizedDescription }
+        }
         state["automation"] = automation
         if offline {
             state["device_error"] = "Hardware access is disabled in offline mode."
@@ -380,8 +407,10 @@ public final class LiveControlBackend: ControlBackend {
             return ["effect": try controller.changeOptions(request.first, updates: options).rawValue]
         case .setDeviceField:
             try stateLock.withLock {
-                deviceCache = DeviceStatusCache()
-                try deviceSession.setField(request.first, value: request.value)
+                _ = try deviceCache.writeAndRefresh(
+                    write: { try deviceSession.setField(request.first, value: request.value) },
+                    read: { try deviceSession.status() }
+                )
             }
         case .setPlaybackVolume:
             try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
@@ -403,7 +432,7 @@ public final class LiveControlBackend: ControlBackend {
             guard item.surround == (try SettingsStore(paths: paths).resolvedProfile(request.first)).isSurround else {
                 throw ControlRequestError.invalid("Windows Surround must match the destination profile's spatial processing.")
             }
-            return ["effect": try controller.changeOptions(request.first, updates: item.options).rawValue]
+            return ["effect": try controller.changeOptions(request.first, updates: item.importUpdates).rawValue]
         case .replaceWindowsCollection:
             let result = try controller.importWindowsCollection(request.inputs[0], mode: .replace)
             return ["imported": result.importedCount, "skipped": result.skippedCount]

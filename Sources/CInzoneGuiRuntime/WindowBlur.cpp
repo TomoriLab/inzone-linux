@@ -79,7 +79,7 @@ private:
         if (handle) {
             disconnect(handle, nullptr, this, nullptr);
             if (handle->surface())
-                inzone_blur_update(blur, handle->surface(), false);
+                inzone_blur_update(blur, nullptr, false);
             handle.clear();
         }
         releaseEffect();

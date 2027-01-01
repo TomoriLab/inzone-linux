@@ -57,6 +57,7 @@ final class DeviceSession {
     private var lastFailure: Error?
     private var nextRefresh: TimeInterval = 0
     private var retryDelay: TimeInterval = 0.25
+    private var partialDelay: TimeInterval = 2
     private var started = false
     private var pending = false
 
@@ -77,6 +78,7 @@ final class DeviceSession {
         device?.close()
         device = nil
         snapshot = nil
+        partialDelay = 2
     }
 
     private func connect(wait: TimeInterval) throws {
@@ -100,34 +102,60 @@ final class DeviceSession {
 
     private func update(wait: TimeInterval = 0) {
         let before = snapshot?.reports
+        let incompleteBefore = snapshot?.incompleteReports
         let errorBefore = lastFailure?.localizedDescription
         let wasStarted = started
         started = true
         defer {
-            if wasStarted && (before != snapshot?.reports || errorBefore != lastFailure?.localizedDescription) {
+            if wasStarted && (before != snapshot?.reports || incompleteBefore != snapshot?.incompleteReports
+                             || errorBefore != lastFailure?.localizedDescription) {
                 pending = true
             }
         }
         do {
             if let device, let inbox {
                 let batch = inbox.drain()
-                if batch.ended { throw InzoneError.message("H9 II USB device disconnected.") }
-                var refresh = batch.lost || now() >= nextRefresh
-                for event in batch.events {
-                    guard snapshot?.shouldApply(event) == true else { continue }
-                    if event.eventName == "connection", event.payload.first == 1 { refresh = true }
-                    snapshot?.apply(event)
+                if batch.ended {
+                    // An explicit edit may open the replacement before its first
+                    // background poll. No SET has been sent at this point.
+                    guard wait > 0 else { throw InzoneError.message("H9 II USB device disconnected.") }
+                    disconnect()
+                    try connect(wait: wait)
+                } else {
+                    var refresh = batch.lost || now() >= nextRefresh
+                    var continuous = !batch.lost
+                    for event in batch.events {
+                        guard snapshot?.shouldApply(event) == true else { continue }
+                        if event.eventName == "connection" {
+                            continuous = false
+                            if event.payload.first == 1 {
+                                refresh = true
+                            } else {
+                                nextRefresh = min(nextRefresh, now() + 2)
+                            }
+                        }
+                        snapshot?.apply(event)
+                    }
+                    guard refresh else { return }
+                    var updated = try device.snapshotWithWatermarks()
+                    if continuous, let snapshot { updated.retainMissingReports(from: snapshot) }
+                    else { partialDelay = 2 }
+                    snapshot = updated
                 }
-                guard refresh else { return }
-                snapshot = try device.snapshotWithWatermarks()
             } else {
                 guard wait > 0 || now() >= nextRefresh else { return }
                 try connect(wait: wait)
             }
             lastFailure = nil
             retryDelay = 0.25
-            // Reconcile missed notifications even when the transport provides no gap indication.
-            nextRefresh = now() + (snapshot?.connected == true ? 15 : 2)
+            // Do not turn an unsupported report into a tight polling loop.
+            if let snapshot, snapshot.connected, !snapshot.incompleteReports.isEmpty {
+                nextRefresh = now() + partialDelay
+                partialDelay = min(15, partialDelay * 2)
+            } else {
+                partialDelay = 2
+                nextRefresh = now() + (snapshot?.connected == true ? 15 : 2)
+            }
         } catch {
             disconnect()
             lastFailure = error

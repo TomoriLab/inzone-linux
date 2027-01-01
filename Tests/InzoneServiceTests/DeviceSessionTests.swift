@@ -52,6 +52,116 @@ final class DeviceSessionTests: XCTestCase {
         XCTFail("No device change was delivered.", line: line)
     }
 
+    func testPartialRefreshKeepsVerifiedVolumeAndRejectsLateNotification() throws {
+        var time: TimeInterval = 0
+        let device = Device()
+        let session = DeviceSession(now: { time }) { _ in device }
+        XCTAssertEqual(try volume(session), 10)
+        try session.setField("headphone_volume", value: 16)
+        device.current = DeviceSnapshot(reports: ["connection": [1]], watermarks: ["connection": 2])
+        time = 15
+        XCTAssertEqual(try volume(session), 16)
+        XCTAssertEqual(try session.status()["incomplete_reports"] as? [String], ["headphone"])
+        _ = session.takeChange()
+        device.notify(1, "headphone", [0, 3, 255])
+        device.notify(2, "balance", [1])
+        expectChange(session)
+        XCTAssertEqual(try volume(session), 16)
+        device.current = DeviceSnapshot(
+            reports: ["connection": [1], "headphone": [0, 17, 255], "balance": [1]],
+            watermarks: ["connection": 2, "headphone": 2, "balance": 2]
+        )
+        time += 2.1
+        XCTAssertEqual(try volume(session), 17)
+        XCTAssertNil(try session.status()["incomplete_reports"])
+        XCTAssertEqual(device.snapshots, 3)
+    }
+
+    func testPartialInitialSnapshotRetriesWithBackoffUntilComplete() throws {
+        var time: TimeInterval = 0
+        let device = Device()
+        device.current = DeviceSnapshot(
+            reports: ["connection": [1]], watermarks: ["connection": 0], incompleteReports: ["headphone"]
+        )
+        let session = DeviceSession(now: { time }) { _ in device }
+        XCTAssertNil(try volume(session))
+        XCTAssertEqual(try session.status()["incomplete_reports"] as? [String], ["headphone"])
+        for (when, count) in [(1.9, 1), (2.0, 2), (5.9, 2), (6.0, 3), (13.9, 3), (14.0, 4)] {
+            time = when
+            XCTAssertNil(try volume(session))
+            XCTAssertEqual(device.snapshots, count)
+        }
+        device.current = DeviceSnapshot(
+            reports: ["connection": [1], "headphone": [0, 17, 255]], watermarks: ["connection": 0, "headphone": 0]
+        )
+        time = 29
+        XCTAssertEqual(try volume(session), 17)
+        XCTAssertEqual(device.snapshots, 5)
+        XCTAssertNil(try session.status()["incomplete_reports"])
+        XCTAssertTrue(session.takeChange())
+    }
+
+    func testMissedReconnectNotificationUsesDisconnectedPollInterval() throws {
+        var time: TimeInterval = 0
+        let device = Device()
+        let session = DeviceSession(now: { time }) { _ in device }
+        XCTAssertEqual(try volume(session), 10)
+        device.notify(1, "connection", [0])
+        expectChange(session)
+        XCTAssertEqual(try session.status()["connected"] as? Bool, false)
+        time = 1.99
+        XCTAssertEqual(try session.status()["connected"] as? Bool, false)
+        time = 2.1
+        XCTAssertEqual(try volume(session), 10)
+        XCTAssertEqual(device.snapshots, 2)
+    }
+
+    func testPartialSnapshotDoesNotReuseReportsAfterDisconnectOrGap() throws {
+        for gap in [false, true] {
+            let device = Device()
+            let session = DeviceSession { _ in device }
+            XCTAssertEqual(try volume(session), 10)
+            device.current = DeviceSnapshot(reports: ["connection": [1]], watermarks: ["connection": 3])
+            if gap {
+                device.notify(3, "balance", [1])
+            } else {
+                device.notify(1, "connection", [0])
+                expectChange(session)
+                device.notify(2, "connection", [1])
+            }
+            expectChange(session)
+            XCTAssertNil(try volume(session))
+            XCTAssertEqual(device.snapshots, 2)
+        }
+    }
+
+    private final class TemporaryFailure: ControlBackend {
+        var hasChange = true
+        var attempts = 0
+        func hasPendingState() -> Bool {
+            defer { hasChange = false }
+            return hasChange
+        }
+        func state() throws -> [String: Any] {
+            attempts += 1
+            if attempts == 1 { throw InzoneError.message("Temporary profile read error") }
+            return ["version": 1]
+        }
+        func query(_ request: ControlRequest) throws -> ControlPayload { fatalError() }
+        func apply(_ request: ControlRequest) throws -> [String: Any] { fatalError() }
+    }
+
+    func testFailedStateAssemblyRetriesOnceWithoutAnotherDeviceEvent() throws {
+        let backend = TemporaryFailure()
+        let dispatcher = ControlDispatcher(backend: backend)
+        XCTAssertThrowsError(try dispatcher.pendingState(now: 0))
+        XCTAssertNil(try dispatcher.pendingState(now: 0.99))
+        XCTAssertEqual(backend.attempts, 1)
+        XCTAssertNotNil(try dispatcher.pendingState(now: 1))
+        XCTAssertNil(try dispatcher.pendingState(now: 2))
+        XCTAssertEqual(backend.attempts, 2)
+    }
+
     func testOneOwnerForRepeatedQueriesAndVerifiedWrites() throws {
         let device = Device()
         var waits: [TimeInterval] = []

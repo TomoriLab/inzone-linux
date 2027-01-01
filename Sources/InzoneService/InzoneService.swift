@@ -30,12 +30,12 @@ private func handleRequest(
         let result = try dispatcher.dispatch(request)
         if let signal = result.signal {
             response.pointee.state = strdup(signal)
-            guard response.pointee.state != nil else { return 2 }
+            guard response.pointee.state != nil else { return 5 }
         }
         switch result.payload {
         case .json(let text):
             response.pointee.json = strdup(text)
-            guard response.pointee.json != nil else { return 2 }
+            guard response.pointee.json != nil else { return result.signal == nil ? 2 : 5 }
         case .file(let data):
             let fd = data.withUnsafeBytes { inzone_dbus_data_file($0.baseAddress, $0.count) }
             guard fd >= 0 else { throw InzoneError.message("Could not create an export descriptor.") }

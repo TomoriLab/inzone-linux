@@ -68,6 +68,7 @@ The same validation snapshot recorded 27 of 27 `DeviceTests`, 11 of 11
 installation and reinstall tests also passed. Later targeted normal-environment
 runs passed 18 `AutomationTests`, 36 profile import/storage tests, and the
 personalization-related groups of 31 filter, 8 controller, and 9 TUI tests.
+The TUI results predate the removal of the terminal interface and its test target.
 These overlapping targeted groups are not a substitute for a final full-suite
 count. Process-executing installation tests did not complete in the earlier
 sandbox because the Swift process stalled while initializing `CFSocket`.
@@ -131,13 +132,11 @@ swift test --filter FIRDSPTests
 swift test --filter DeviceTests
 swift test --filter ProfileControllerTests
 swift test --filter DownmixLayoutTests
-swift test --filter InzoneTUITests
 git diff --check
 ```
 
-Hardware-independent TUI previews, staged installations, and isolated PipeWire
-servers do not establish physical touch operation, production installation, or
-listening quality. The physical H9 II run covers all 14 supported field writes,
+Staged installations and isolated PipeWire servers cannot establish production
+installation behavior or listening quality. The physical H9 II run covers all 14 supported field writes,
 restoration, status reads, and installed firmware `01.001.000`; it does not cover
 unsolicited notification timing or reconnect races. Human review remains required
 for AI-assisted changes.
