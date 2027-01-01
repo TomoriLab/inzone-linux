@@ -39,6 +39,7 @@ final class PulseStreamParking {
         let candidates = inputList.compactMap { input -> (Int, String)? in
             guard input.client != "-", let sink = sinks[input.sinkIdentifier],
                   sink == ProfileController.game || sink == ProfileController.chat
+                    || sink.hasPrefix("alsa_output.usb-Sony_INZONE_H9_II-00.")
                     || sink.hasPrefix("inzone.sony-") else { return nil }
             return (input.identifier, sink)
         }

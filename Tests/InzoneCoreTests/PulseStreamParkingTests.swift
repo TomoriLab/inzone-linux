@@ -42,6 +42,18 @@ final class PulseStreamParkingTests: XCTestCase {
         XCTAssertNil(runner.sinks[50])
     }
 
+    func testParksOnlyTheHeadsetsProAudioStreams() throws {
+        let runner = ParkingRunner()
+        runner.sinks[60] = "alsa_output.usb-Sony_INZONE_H9_II-00.pro-output-1"
+        runner.sinks[61] = "alsa_output.other.pro-output-1"
+        runner.inputs = [201: (sink: 60, client: "701"), 202: (sink: 61, client: "702")]
+        let parking = try XCTUnwrap(PulseStreamParking.park(runner: runner))
+        XCTAssertEqual(runner.inputs[201]?.sink, 50)
+        XCTAssertEqual(runner.inputs[202]?.sink, 61)
+        try parking.restoreOriginalRouting()
+        XCTAssertEqual(runner.inputs[201]?.sink, 60)
+    }
+
     func testNoManagedApplicationStreamDoesNotCreateParkingSink() throws {
         let runner = ParkingRunner()
         runner.inputs = [103: (sink: 40, client: "503"), 104: (sink: 20, client: "-")]

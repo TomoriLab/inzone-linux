@@ -128,6 +128,103 @@ final class ProfileControllerTests: XCTestCase {
         runner.assertFinished()
     }
 
+    private func cardSnapshot(_ name: String) throws -> String {
+        try JSONSupport.encode([
+            ["type": "PipeWire:Interface:Device", "info": [
+                "props": ["device.name": ProfileController.card], "params": ["Profile": [["name": name]]],
+            ]],
+        ] as [[String: Any]])
+    }
+
+    func testManualActivationRepairsStoredCardProfileOnce() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try SettingsStore(paths: fixture.paths).save(["music": ProfileOptions(playbackFrames: 64)])
+        let stored = try cardSnapshot("pro-audio")
+        let runner = ScriptedRunner([
+            .output(["pw-dump"], stored),
+            .output(["pactl", "get-default-sink"], previousSink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], stored),
+            .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
+            .output(["pw-dump"], stored),
+            .output(["pw-dump"], try downmixNodes(latency: 512)),
+            .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
+            .silence(target: GraphRenderer.downmixSink),
+            .output(["pw-dump"], try downmixNodes(latency: 512)),
+        ])
+        try ProfileController(paths: fixture.paths, runner: runner).activate("music")
+        runner.assertFinished()
+    }
+
+    func testAutomaticRestoreAndOffPreserveStoredCardMode() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let before = try Data(contentsOf: fixture.paths.activeProfile)
+        for (profile, mode, automatic) in [
+            ("music", "pro-audio", true), ("restore", "pro-audio", false), ("music", "off", false),
+        ] {
+            let runner = ScriptedRunner([.output(["pw-dump"], try cardSnapshot(mode))])
+            let controller = ProfileController(paths: fixture.paths, runner: runner)
+            XCTAssertThrowsError(try controller.activate(profile, automatic: automatic, autoToken: "")) {
+                XCTAssertTrue($0.localizedDescription.contains(mode))
+            }
+            XCTAssertEqual(try Data(contentsOf: fixture.paths.activeProfile), before)
+            runner.assertFinished()
+        }
+    }
+
+    func testManualTokenFailureAlsoRestoresCardAndDefaultSink() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try FileManager.default.createDirectory(
+            at: fixture.paths.configDirectory.appendingPathComponent("manual-switch"),
+            withIntermediateDirectories: false
+        )
+        let stored = try cardSnapshot("pro-audio")
+        let originalSink = "alsa_output.usb-Sony_INZONE_H9_II-00.pro-output-0"
+        let runner = ScriptedRunner([
+            .output(["pw-dump"], stored),
+            .output(["pactl", "get-default-sink"], originalSink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], stored),
+            .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
+            .output(["pw-dump"], try nodes(latency: 256)),
+            .output(["pactl", "set-default-sink", ProfileController.chat]),
+            .silence(target: ProfileController.chat),
+            .output(["pw-cli", "enum-params", "12", "Props"], "eq0: Gain"),
+            .output(restart),
+            .output(["pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["pactl", "set-default-sink", originalSink]),
+        ])
+        let controller = ProfileController(paths: fixture.paths, runner: runner)
+        XCTAssertThrowsError(try controller.activate("voice"))
+        XCTAssertEqual(try controller.status(), "balanced")
+        runner.assertFinished()
+    }
+
+    func testFailedCardSwitchRestoresModeBeforeDefaultSink() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let stored = try cardSnapshot("pro-audio")
+        let originalSink = "alsa_output.usb-Sony_INZONE_H9_II-00.pro-output-0"
+        let runner = ScriptedRunner([
+            .output(["pw-dump"], stored),
+            .output(["pactl", "get-default-sink"], originalSink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], stored),
+            .output(["pactl", "set-card-profile", ProfileController.card, ProfileController.cardProfile]),
+            .failure(["pw-dump"]),
+            .output(restart),
+            .output(["pactl", "set-card-profile", ProfileController.card, "pro-audio"]),
+            .output(["pactl", "set-default-sink", originalSink]),
+        ])
+        let controller = ProfileController(paths: fixture.paths, runner: runner)
+        XCTAssertThrowsError(try controller.activate("music"))
+        XCTAssertEqual(try controller.status(), "balanced")
+        runner.assertFinished()
+    }
+
     func testDownmixLinkDisappearingAfterSelectionRollsBack() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
