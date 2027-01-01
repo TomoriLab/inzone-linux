@@ -126,7 +126,7 @@ public final class GuiModel {
             return
         }
         let methods: Set<String> = [
-            "ActivateProfile", "SetProfileOptions", "SetDeviceField", "SetHostField",
+            "ActivateProfile", "SetProfileOptions", "SetDeviceField", "SetHostField", "SetPlaybackVolume",
             "CreateProfile", "RenameProfile", "DeleteProfile", "ApplyPreset",
             "BindApplication", "RemoveApplication", "SetAutomationEnabled",
         ]

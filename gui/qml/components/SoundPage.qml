@@ -240,9 +240,19 @@ ColumnLayout {
         Layout.fillWidth: true
         contentItem: ColumnLayout {
             spacing: 20
-            SectionHeading { theme: page.app.theme; title: "Output volume"; description: "Adjust the Game and Chat playback channels."; Layout.fillWidth: true }
-            HostVolume { app: page.app; title: "Game"; field: "game_volume"; Layout.fillWidth: true }
-            HostVolume { app: page.app; title: "Chat"; field: "chat_volume"; Layout.fillWidth: true }
+            SectionHeading { theme: page.app.theme; title: "Output volume"; description: "Playback follows the active INZONE output. The hardware levels are independent."; Layout.fillWidth: true }
+            HostVolume {
+                app: page.app; title: "Playback"; field: "playback_volume"; Layout.fillWidth: true
+                playbackSink: page.app.state.playback_sink || ""
+            }
+            HostVolume {
+                app: page.app; title: "Hardware Game"; field: "game_volume"; Layout.fillWidth: true
+                visible: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
+            }
+            HostVolume {
+                app: page.app; title: "Hardware Chat"; field: "chat_volume"; Layout.fillWidth: true
+                visible: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"
+            }
             Repeater { model: page.app.fields(["game_chat", "headphone_volume"]); delegate: DeviceField { required property var modelData; app: page.app; field: modelData; Layout.fillWidth: true } }
         }
     }

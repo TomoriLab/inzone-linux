@@ -25,6 +25,7 @@ static const char *method_signature(const char *method)
         strcmp(method, "RenameProfile") == 0 ||
         strcmp(method, "ApplyPreset") == 0) return "ss";
     if (strcmp(method, "SetDeviceField") == 0 ||
+        strcmp(method, "SetPlaybackVolume") == 0 ||
         strcmp(method, "SetHostField") == 0) return "si";
     if (strcmp(method, "BindApplication") == 0) return "ssi";
     if (strcmp(method, "SetAutomationEnabled") == 0) return "b";
@@ -93,6 +94,7 @@ static const sd_bus_vtable service_vtable[] = {
     SD_BUS_METHOD("ActivateProfile", "s", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetProfileOptions", "ss", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetDeviceField", "si", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetPlaybackVolume", "si", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetHostField", "si", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("CreateProfile", "ss", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("RenameProfile", "ss", "s", handle_request, SD_BUS_VTABLE_UNPRIVILEGED),

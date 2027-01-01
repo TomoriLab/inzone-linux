@@ -416,6 +416,17 @@ Surround flag.
 
 ---
 
+## Playback volume and mpv
+
+**Playback** follows the active INZONE output. Check **Hardware Game** if the
+downmix or surround output sounds quiet. The installer and profile switches
+leave hardware gain unchanged. Raising it can also affect applications routed
+directly to the headset.
+
+Setup leaves `~/.config/mpv/mpv.conf` untouched. To follow desktop output
+changes, remove any `audio-device=` line that pins mpv to the H9 II
+`iec958-stereo` or `stereo-game` output and restart mpv.
+
 ## Audio Architecture & DSP Pipeline
 
 The INZONE H9 II wireless USB transceiver exposes two independent physical PCM playback streams:

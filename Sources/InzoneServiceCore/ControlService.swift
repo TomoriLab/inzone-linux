@@ -7,6 +7,7 @@ public enum ControlMethod: String, CaseIterable {
     case setProfileOptions = "SetProfileOptions"
     case setDeviceField = "SetDeviceField"
     case setHostField = "SetHostField"
+    case setPlaybackVolume = "SetPlaybackVolume"
     case createProfile = "CreateProfile"
     case renameProfile = "RenameProfile"
     case deleteProfile = "DeleteProfile"
@@ -58,6 +59,10 @@ public struct ControlRequest {
             guard let field = InzoneDevice.fields.first(where: { $0.name == first }),
                   field.values.contains(value) else {
                 throw ControlRequestError.invalid("Unknown device field or out-of-range value: \(first)")
+            }
+        case .setPlaybackVolume:
+            guard !first.isEmpty, (0...100).contains(value) else {
+                throw ControlRequestError.invalid("A playback sink and volume from 0 to 100 are required.")
             }
         case .setHostField:
             let range = first == "mic_mute" ? 0...1 : 0...100
@@ -177,8 +182,15 @@ public final class LiveControlBackend: ControlBackend {
             return try device.snapshot()
         }
         state.merge(snapshot) { _, new in new }
-        do { state["host_levels"] = try InzoneDevice.hostLevels(runner: runner) }
-        catch { state["audio_error"] = error.localizedDescription }
+        do {
+            var levels = try InzoneDevice.hostLevels(runner: runner)
+            state["host_levels"] = levels
+            if let playback = try controller.playbackVolume() {
+                state["playback_sink"] = playback.sink
+                levels["playback_volume"] = playback.percent
+                state["host_levels"] = levels
+            }
+        } catch { state["audio_error"] = error.localizedDescription }
         if audioStackProblem == nil { audioStackProblem = AudioStackRequirements.problem(runner: runner) }
         if let problem = audioStackProblem ?? nil {
             let detail = state["audio_error"] as? String ?? ""
@@ -202,7 +214,7 @@ public final class LiveControlBackend: ControlBackend {
             try automation.edit(app: request.first, profile: request.second, priority: request.value)
         case .removeApplication:
             try automation.edit(app: request.first, profile: nil)
-        case .activateProfile, .setProfileOptions, .setDeviceField, .setHostField, .applyPreset, .setAutomationEnabled:
+        case .activateProfile, .setProfileOptions, .setDeviceField, .setHostField, .setPlaybackVolume, .applyPreset, .setAutomationEnabled:
             guard !offline else {
                 throw InzoneError.message("This operation requires hardware and audio access. Restart the service without --offline.")
             }
@@ -218,6 +230,8 @@ public final class LiveControlBackend: ControlBackend {
                 // A later poll must never reuse a snapshot that predates a write.
                 deviceCache = DeviceStatusCache()
                 try device.setField(request.first, value: request.value)
+            case .setPlaybackVolume:
+                try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
             case .setHostField:
                 try InzoneDevice.setHostField(request.first, value: request.value, runner: runner)
             case .applyPreset:

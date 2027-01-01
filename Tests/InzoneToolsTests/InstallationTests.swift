@@ -858,42 +858,24 @@ final class InstallationTests: XCTestCase {
         }
     }
 
-    func testMpvMigrationReplacesSymlinkSafelyAndPreservesRestrictiveRegularMode() throws {
+    func testInstallerLeavesMpvSymlinkAndRegularFileUntouched() throws {
         try requireAssets()
         try fixture { fixture in
             try installFixtureExecutable(fixture)
-            let legacyDevice = "alsa_output.usb-Sony_INZONE_H9_II-00.iec958-stereo"
-            let currentDevice = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
-            let sentinel = fixture.directory.appendingPathComponent("mpv-target-sentinel.conf")
-            let original = "audio-device=\(legacyDevice)\n"
-            try write(original, to: sentinel)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: sentinel.path)
-
             let mpv = fixture.home.appendingPathComponent(".config/mpv/mpv.conf")
+            let sentinel = fixture.directory.appendingPathComponent("mpv-target-sentinel.conf")
+            let original = "audio-device=alsa_output.usb-Sony_INZONE_H9_II-00.iec958-stereo\n"
+            try write(original, to: sentinel)
             try FileManager.default.createDirectory(at: mpv.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.createSymbolicLink(at: mpv, withDestinationURL: sentinel)
-            XCTAssertEqual(
-                (try FileManager.default.attributesOfItem(atPath: mpv.path)[.posixPermissions] as? NSNumber)?.intValue,
-                0o777
-            )
-
             try installUser(fixture)
-
-            let migrated = "audio-device=\(currentDevice)\n"
-            let values = try mpv.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            XCTAssertEqual(values.isRegularFile, true)
-            XCTAssertEqual(values.isSymbolicLink, false)
-            XCTAssertEqual(try String(contentsOf: mpv, encoding: .utf8), migrated)
+            XCTAssertEqual(try mpv.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink, true)
             XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), original)
-            XCTAssertEqual(
-                (try FileManager.default.attributesOfItem(atPath: mpv.path)[.posixPermissions] as? NSNumber)?.intValue,
-                0o600
-            )
-
+            try FileManager.default.removeItem(at: mpv)
+            try write(original, to: mpv)
             try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: mpv.path)
             try installUser(fixture)
-            XCTAssertEqual(try String(contentsOf: mpv, encoding: .utf8), migrated)
-            XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), original)
+            XCTAssertEqual(try String(contentsOf: mpv, encoding: .utf8), original)
             XCTAssertEqual(
                 (try FileManager.default.attributesOfItem(atPath: mpv.path)[.posixPermissions] as? NSNumber)?.intValue,
                 0o400
@@ -1056,7 +1038,7 @@ final class InstallationTests: XCTestCase {
         }
     }
 
-    func testFailedLegacyMigrationRestoresDaemonFragment() throws {
+    func testInvalidMpvBytesDoNotBlockLegacyMigration() throws {
         try requireAssets()
         try fixture { fixture in
             try installFixtureExecutable(fixture)
@@ -1067,17 +1049,11 @@ final class InstallationTests: XCTestCase {
             try FileManager.default.createDirectory(at: mpv.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([0xff]).write(to: mpv)
 
-            XCTAssertThrowsError(try installUser(fixture))
+            try installUser(fixture)
 
-            XCTAssertEqual(try String(contentsOf: paths.legacyDSPProfile, encoding: .utf8), legacy)
-            XCTAssertFalse(FileManager.default.fileExists(atPath: paths.activeDSPProfile.path))
-            XCTAssertFalse(FileManager.default.fileExists(atPath: paths.filterChainConfiguration.path))
-            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(
-                ".config/systemd/user/inzone-filter-chain.service"
-            ).path))
-            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(
-                ".config/systemd/user/default.target.wants/inzone-filter-chain.service"
-            ).path))
+            XCTAssertEqual(try Data(contentsOf: mpv), Data([0xff]))
+            XCTAssertEqual(try String(contentsOf: paths.legacyDSPProfile, encoding: .utf8), "{}\n")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: paths.activeDSPProfile.path))
         }
     }
 

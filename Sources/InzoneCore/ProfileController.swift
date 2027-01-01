@@ -458,6 +458,51 @@ public final class ProfileController: Sendable {
         return profile
     }
 
+    /// Match both the live profile and the desktop's default output. During a
+    /// graph rebuild the default can temporarily point at the hardware sink.
+    private func activePlaybackSink() throws -> String? {
+        let active = try statusIfConfigured() ?? "original"
+        let candidates: [String]
+        if active == "original" || active == "restore" {
+            candidates = [Self.game]
+        } else {
+            let profile = try SettingsStore(paths: paths).resolvedProfile(active)
+            if profile.isVoice {
+                candidates = [Self.chat]
+            } else if profile.isSurround {
+                candidates = [GraphRenderer.sink, GraphRenderer.surroundStereoSink, GraphRenderer.surroundFivePointOneSink]
+            } else {
+                candidates = [
+                    GraphRenderer.downmixSink, GraphRenderer.downmixFivePointOneSink, GraphRenderer.downmixSevenPointOneSink,
+                ]
+            }
+        }
+        let current = try runner.run(["pactl", "get-default-sink"], input: nil, timeout: 5)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return candidates.contains(current) ? current : nil
+    }
+
+    public func playbackVolume() throws -> (sink: String, percent: Int)? {
+        guard let sink = try activePlaybackSink() else { return nil }
+        let output = try runner.run(
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", sink], input: nil, timeout: 5
+        )
+        guard let percent = InzoneDevice.channelPercentage(in: output) else {
+            throw InzoneError.message("Invalid playback volume for \(sink).")
+        }
+        return (sink, percent)
+    }
+
+    public func setPlaybackVolume(expectedSink: String, percent: Int) throws {
+        guard (0...100).contains(percent) else { throw InzoneError.message("Playback volume must be 0 to 100.") }
+        let lock = try switchLock()
+        defer { withExtendedLifetime(lock) {} }
+        guard let sink = try activePlaybackSink(), sink == expectedSink else {
+            throw InzoneError.message("Playback output changed. Refresh the volume before adjusting it.")
+        }
+        _ = try runner.run(["pactl", "set-sink-volume", sink, "\(percent)%"], input: nil, timeout: 5)
+    }
+
     private func switchLock() throws -> FileLock {
         try FileLock(url: paths.configDirectory.appendingPathComponent("switch.lock"))
     }

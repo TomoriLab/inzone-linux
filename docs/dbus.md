@@ -38,6 +38,7 @@ mutation also emits `StateChanged(s stateJSON)`.
 | `ActivateProfile` | `s` | Profile identifier, or `restore` |
 | `SetProfileOptions` | `ss` | Profile identifier, partial JSON options object |
 | `SetDeviceField` | `si` | Device field name, integer value |
+| `SetPlaybackVolume` | `si` | Expected active sink name and volume in percent (0 to 100). The service rechecks both the profile and the default sink under the switch lock. |
 | `SetHostField` | `si` | Host audio field name, integer value |
 | `CreateProfile` | `ss` | New display name, base profile identifier |
 | `RenameProfile` | `ss` | Custom profile identifier, new display name |
@@ -88,7 +89,8 @@ previous state and display the diagnostic.
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
-| `host_levels` | Available host volume and mute values |
+| `playback_sink` | Current default sink when it matches the active INZONE profile. Omitted when the route cannot be verified. |
+| `host_levels` | `playback_volume` tracks `playback_sink`. The hardware fields `game_volume`, `chat_volume`, `mic_volume` and `mic_mute` remain independent. |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |
 | `profile_error`, `device_error`, `audio_error`, `automation_error` | Empty string on success; otherwise the diagnostic for that subsystem. `audio_error` starts with the unmet requirement when PipeWire is older than 1.4 or WirePlumber older than 0.5 |
 
