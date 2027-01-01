@@ -539,6 +539,41 @@ TestCase {
         tryCompare(dialog, "visible", false);
         compare(mockBackend.calls.length, 0);
     }
+    function test_selectionFallsBackWithoutActivating() {
+        var state = fixture();
+        state.active_profile = "original";
+        state.profiles = [];
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "");
+        compare(control("profileSelector").count, 0);
+        verify(!control("equalizerPanel").visible);
+        state.profiles = fixture().profiles;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "balanced");
+        compare(control("profileSelector").count, 2);
+        compare(control("profileSelector").currentIndex, 0);
+        verify(control("equalizerPanel").visible);
+        verify(control("playbackFrames").visible);
+        desktop.selectedProfileId = "music";
+        state.active_profile = "balanced";
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(0);
+        compare(desktop.selectedProfileId, "music");
+        state.active_profile = "deleted";
+        state.profiles.pop();
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "balanced");
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_selectionPrefersAnAvailableActiveProfile() {
+        var state = fixture();
+        desktop.selectedProfileId = "removed";
+        state.active_profile = "music";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "music");
+        compare(control("profileSelector").currentIndex, 1);
+        compare(mockBackend.calls.length, 0);
+    }
     function test_profileSelectionRequiresApply() {
         var selector = control("profileSelector");
         selector.currentIndex = 1;
