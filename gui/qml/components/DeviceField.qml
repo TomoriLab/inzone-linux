@@ -15,14 +15,6 @@ ColumnLayout {
     readonly property bool toggle: values.length === 2 && values[0] === 0 && values[1] === 1
     readonly property bool continuous: values.length > 10
     readonly property bool needsAmbient: field.name === "ambient_level" || field.name === "voice_focus"
-    Connections {
-        target: row.app.backend
-        function onBusyChanged() {
-            if (!row.app.backend.busy) {
-                valueSlider.value = Qt.binding(function() { return row.available ? row.reported : valueSlider.from; });
-            }
-        }
-    }
     spacing: 8
     enabled: app.canChangeDevice && available && (!needsAmbient || app.deviceFields.anc === 2)
     RowLayout {
@@ -50,7 +42,7 @@ ColumnLayout {
             onActivated: row.app.invoke("SetDeviceField", row.field.name, "", row.values[currentIndex])
         }
     }
-    AudioSlider {
+    PendingSlider {
         theme: row.app.theme
         id: valueSlider
         objectName: "deviceSlider"
@@ -59,11 +51,15 @@ ColumnLayout {
         from: row.values.length ? row.values[0] : 0
         to: row.values.length ? row.values[row.values.length - 1] : 1
         stepSize: row.values.length > 1 ? row.values[1] - row.values[0] : 1
-        value: row.available ? row.reported : from
+        backend: row.app.backend
+        reportedValue: row.available ? row.reported : from
+        targetId: row.continuous && row.available && row.app.device.connected
+                  && (!row.needsAmbient || row.app.deviceFields.anc === 2) ? row.field.name : ""
+        commitDelay: 250
         Accessible.name: row.field.label
-        onMoved: { if (!pressed) commitTimer.restart(); }
-        onPressedChanged: { if (!pressed) commitTimer.restart(); }
-        Timer { id: commitTimer; interval: 250; onTriggered: row.app.invoke("SetDeviceField", row.field.name, "", Math.round(valueSlider.value)) }
+        onCommitRequested: function(requested) {
+            row.app.invoke("SetDeviceField", row.field.name, "", requested);
+        }
     }
     Text { textFormat: Text.PlainText; visible: row.needsAmbient && row.app.deviceFields.anc !== 2; text: "Available when Ambient sound is selected."; color: row.app.theme.secondaryText; font.pixelSize: 12 }
 }

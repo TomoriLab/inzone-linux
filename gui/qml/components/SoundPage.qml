@@ -247,11 +247,11 @@ ColumnLayout {
             }
             HostVolume {
                 app: page.app; title: "Hardware Game"; field: "game_volume"; Layout.fillWidth: true
-                visible: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
+                applicable: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
             }
             HostVolume {
                 app: page.app; title: "Hardware Chat"; field: "chat_volume"; Layout.fillWidth: true
-                visible: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"
+                applicable: page.app.state.playback_sink !== "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"
             }
             Repeater { model: page.app.fields(["game_chat", "headphone_volume"]); delegate: DeviceField { required property var modelData; app: page.app; field: modelData; Layout.fillWidth: true } }
         }

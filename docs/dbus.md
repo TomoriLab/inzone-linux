@@ -83,6 +83,7 @@ previous state and display the diagnostic.
 | Key | Contents |
 | --- | --- |
 | `version` | Integer schema version |
+| `supports_inactive_edits` | When true, editing an inactive profile preserves routing and automation. Older services omit this flag and may switch profiles on edit. |
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `presets` | Object mapping Sony preset identifiers to display names |
