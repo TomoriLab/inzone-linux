@@ -138,6 +138,7 @@ public final class LiveControlBackend: ControlBackend {
         } catch { profileError = error.localizedDescription }
         var state: [String: Any] = [
             "version": 1,
+            "supports_inactive_edits": true,
             "active_profile": activeProfile,
             "profile_error": profileError,
             "profiles": profiles,
