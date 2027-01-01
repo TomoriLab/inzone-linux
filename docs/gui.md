@@ -82,6 +82,24 @@ sd-bus library.
 | `share/dbus-1/services/dev.zeroday0619.service` | D-Bus activation |
 | `share/systemd/user/inzone-control.service` | User service lifecycle |
 
+### Updating an existing installation
+
+Run `make install` before `make gui-install` after a source update.
+The desktop target checks the installed executables, both activation
+files and the interface version in `configs/control-api-version`.
+Update this version when the desktop requires a newer base installation.
+Use `SWIFT_BINARY`, `SWIFT_TOOLS_BINARY` and `SWIFT_SERVICE_BINARY` for
+executables in different build directories.
+
+When changing from a source installation to Debian, run the packaged
+`/usr/bin/inzone-tools setup`. Setup backs up matching user activation files
+before retiring them. If it reports a custom override, review and move that
+file yourself before retrying. A local source setup keeps its own activation.
+Run `systemctl --user daemon-reload` followed by
+`systemctl --user try-restart inzone-control.service` so the current
+session uses the updated service. Restart the app-profile watcher if it
+is running an older executable.
+
 ## Initialize from an INZONE Hub installer
 
 Open **Settings → Set up headset** and select **Set up** with the installer field empty.
@@ -120,7 +138,8 @@ sound profile when ready to activate the configuration.
 - Changes to the active profile and device controls take effect immediately.
   The service validates values and verifies device writes through readback.
 - **Playback** adjusts the desktop default when it matches the active INZONE
-  profile. A profile switch cancels any pending slider change. **Hardware Game**
+  profile. A profile or output change cancels a pending Playback adjustment.
+  Navigating to another page preserves a completed adjustment. **Hardware Game**
   and **Hardware Chat** appear separately when they control different outputs.
   A virtual output and the hardware volume can both attenuate playback.
 - Microphone controls distinguish software automatic gain, host input volume,

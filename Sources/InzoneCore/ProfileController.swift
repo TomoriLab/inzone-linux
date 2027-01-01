@@ -484,9 +484,9 @@ public final class ProfileController: Sendable {
 
     public func playbackVolume() throws -> (sink: String, percent: Int)? {
         guard let sink = try activePlaybackSink() else { return nil }
-        let output = try runner.run(
-            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", sink], input: nil, timeout: 5
-        )
+        guard let output = try InzoneDevice.hostQuery(["get-sink-volume", sink], runner: runner) else {
+            return nil
+        }
         guard let percent = InzoneDevice.channelPercentage(in: output) else {
             throw InzoneError.message("Invalid playback volume for \(sink).")
         }

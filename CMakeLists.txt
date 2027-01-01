@@ -167,7 +167,7 @@ install(FILES gui/dev.zeroday0619.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icon
 
 if(INZONE_DEBIAN_PACKAGE)
     install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-    install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs" PATTERN "*.in" EXCLUDE)
+    install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs")
     install(DIRECTORY docs/ DESTINATION "${setup_resources}/docs")
     install(FILES README.md DESTINATION "${setup_resources}")
     install(FILES evidence/installer.json DESTINATION "${setup_resources}/evidence")
