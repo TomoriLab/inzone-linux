@@ -93,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
             time.sleep(0.02)
         state = call("GetState")
         assert state["version"] == 1
+        assert state["supports_inactive_edits"] and state["supports_playback_volume"]
         assert state["active_profile"] == "original"
         assert state["device"]["connected"] is False
         assert len(state["profiles"]) == 5
@@ -119,6 +120,20 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         ], text=True)
         assert 'interface name="dev.zeroday0619.Control1"' in introspection
         assert 'signal name="StateChanged"' in introspection
+        properties = ["busctl", "--user", "call", "dev.zeroday0619", "/dev/zeroday0619",
+                      "org.freedesktop.DBus.Properties", "GetAll", "s"]
+        assert subprocess.check_output(properties + ["dev.zeroday0619.Control1"], text=True).strip() == "a{sv} 0"
+        assert subprocess.run(properties + ["dev.zeroday0619.Missing"], capture_output=True).returncode != 0
+        for method in ("SetProfileOptions", "CreateProfile", "ApplyPreset"):
+            assert f'method name="{method}"' in introspection
+            assert f'method name="{method}WithResult"' in introspection
+        # Existing clients still call the original names directly.
+        subprocess.check_output([
+            "busctl", "--user", "call", "dev.zeroday0619", "/dev/zeroday0619",
+            "dev.zeroday0619.Control1", "CreateProfile", "ss", "Legacy", "music",
+        ], text=True)
+        legacy_id = next(p["id"] for p in call("GetState")["profiles"] if p["name"] == "Legacy")
+        call("DeleteProfile", legacy_id)
         state = call("CreateProfile", "D-Bus profile", "voice")
         profile = next(profile for profile in state["profiles"] if not profile["built_in"])
         identifier = profile["id"]

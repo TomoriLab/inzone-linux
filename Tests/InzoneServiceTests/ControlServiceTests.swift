@@ -51,6 +51,55 @@ final class ControlServiceTests: XCTestCase {
         XCTAssertNotNil(cache.poll(read: busy)["device_error"])
     }
 
+    func testBusyAfterWriteUsesOnlyTheVerifiedSnapshot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("device.lock")
+        let owner = try FileLock(url: url)
+        defer { withExtendedLifetime(owner) {} }
+        func busy() throws -> [String: Any] {
+            _ = try FileLock(url: url)
+            XCTFail("Expected the lock to be held.")
+            return [:]
+        }
+        var cache = DeviceStatusCache()
+        _ = cache.poll { ["connected": true, "volume": 4] }
+        let confirmed = try cache.writeAndRefresh(write: {}, read: { ["connected": true, "volume": 7] })
+        XCTAssertEqual(confirmed["device_stale"] as? Bool, false)
+        let stale = cache.poll(read: busy)
+        XCTAssertEqual(stale["device_stale"] as? Bool, true)
+        XCTAssertEqual((stale["device"] as? [String: Any])?["volume"] as? Int, 7)
+        XCTAssertThrowsError(try cache.writeAndRefresh(
+            write: { throw InzoneError.message("Write failed") },
+            read: { XCTFail("Unexpected snapshot"); return [:] }
+        ))
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+        let missing = try cache.writeAndRefresh(write: {}, read: { throw InzoneError.message("Read failed") })
+        XCTAssertEqual(missing["device_error"] as? String, "Read failed")
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+    }
+
+    func testSingleWindowsImportRestoresTemplateUnlessExplicitlyOverridden() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let paths = InzonePaths(home: home)
+        let settings = SettingsStore(paths: paths)
+        try settings.save(["music": ProfileOptions(playbackFrames: 64)])
+        let backend = LiveControlBackend(paths: paths)
+        for frames in [nil, 64] as [Int?] {
+            var fields: [String: Any] = ["EQPreset": "CUSTOM", "ProfileName": "Sample", "EQGain_1kHz": 3]
+            fields["x-inzone-linux-playback-frames"] = frames
+            let request = try ControlRequest(
+                method: "ImportWindows", first: "music", value: 1,
+                inputs: [Data(try JSONSupport.encode([fields]).utf8)]
+            )
+            let result = try backend.apply(request)
+            XCTAssertEqual(result["effect"] as? String, "saved")
+            XCTAssertEqual(try settings.options("music").playbackFrames, frames)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.activeProfile.path))
+    }
+
     func testGetStateDoesNotApplyAnOperation() throws {
         let backend = RecordingBackend()
         let result = try ControlDispatcher(backend: backend).handle(method: "GetState")
@@ -162,6 +211,7 @@ final class ControlServiceTests: XCTestCase {
             return try XCTUnwrap(JSONSupport.decode(Data(text.utf8)) as? [String: Any])
         }
         let initial = try state("GetState")
+        XCTAssertEqual(initial["supports_inactive_edits"] as? Bool, true)
         XCTAssertEqual((initial["profiles"] as? [[String: Any]])?.count, 5)
         XCTAssertEqual((initial["device"] as? [String: Any])?["connected"] as? Bool, false)
         XCTAssertFalse((initial["device_error"] as? String)?.isEmpty ?? true)

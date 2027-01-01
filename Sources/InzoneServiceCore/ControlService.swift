@@ -215,6 +215,7 @@ public final class LiveControlBackend: ControlBackend {
     private let controller: ProfileController
     private let offline: Bool
     private var deviceCache = DeviceStatusCache()
+    private var writeReply: [String: Any]?
     /// Installed PipeWire and WirePlumber versions do not change while the service runs, so they are
     /// checked once: nil means not checked yet, `.some(nil)` checked without a problem. Not locked:
     /// `inzone_dbus_serve` dispatches requests one at a time (see `ControlDispatcher`). Add a lock
@@ -232,6 +233,8 @@ public final class LiveControlBackend: ControlBackend {
     }
 
     public func state() throws -> [String: Any] {
+        let confirmed = writeReply
+        writeReply = nil
         let settings = SettingsStore(paths: paths)
         let profiles = try controller.availableProfiles().map { profile -> [String: Any] in
             // Older clients expect a numeric value even when the profile inherits its template.
@@ -250,6 +253,8 @@ public final class LiveControlBackend: ControlBackend {
         } catch { profileError = error.localizedDescription }
         var state: [String: Any] = [
             "version": 1,
+            "supports_inactive_edits": true,
+            "supports_playback_volume": true,
             "active_profile": activeProfile,
             "profile_error": profileError,
             "profiles": profiles,
@@ -261,27 +266,36 @@ public final class LiveControlBackend: ControlBackend {
             },
             "host_levels": [String: Int](),
             "device_error": "", "audio_error": "", "automation_error": "",
+            "automation_rules_error": "", "automation_status_error": "",
         ]
         var automation: [String: Any] = ["enabled": false, "rules": [[String: Any]]()]
         do {
             automation["rules"] = try AutomationStore(paths: paths).load().map { rule -> [String: Any] in
                 ["app": rule.app, "profile": rule.profile, "priority": rule.priority]
             }
-            if !offline {
+        } catch {
+            state["automation_rules_error"] = error.localizedDescription
+            state["automation_error"] = error.localizedDescription
+        }
+        if !offline {
+            do {
                 let status = try runner.run(
                     ["systemctl", "--user", "show", AutomationStore.unit, "--property=UnitFileState", "--value"],
                     input: nil, timeout: 5
                 ).trimmingCharacters(in: .whitespacesAndNewlines)
                 automation["enabled"] = ["enabled", "enabled-runtime"].contains(status)
+            } catch {
+                state["automation_status_error"] = error.localizedDescription
+                if state["automation_error"] as? String == "" { state["automation_error"] = error.localizedDescription }
             }
-        } catch { state["automation_error"] = error.localizedDescription }
+        }
         state["automation"] = automation
         if offline {
             state["device_error"] = "Hardware access is disabled in offline mode."
             state["audio_error"] = "Audio access is disabled in offline mode."
             return state
         }
-        let snapshot = deviceCache.poll {
+        let snapshot = confirmed ?? deviceCache.poll {
             let device = try InzoneDevice(home: paths.home, lockTimeout: 0)
             defer { device.close() }
             return try device.snapshot()
@@ -372,8 +386,10 @@ public final class LiveControlBackend: ControlBackend {
             catch let busy as FileLock.Busy { throw busy }
             catch { throw ControlOperationError.deviceUnavailable(error.localizedDescription) }
             defer { device.close() }
-            deviceCache = DeviceStatusCache()
-            try device.setField(request.first, value: request.value)
+            writeReply = try deviceCache.writeAndRefresh(
+                write: { try device.setField(request.first, value: request.value) },
+                read: { try device.snapshot() }
+            )
         case .setPlaybackVolume:
             try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
         case .setHostField:
@@ -394,7 +410,7 @@ public final class LiveControlBackend: ControlBackend {
             guard item.surround == (try SettingsStore(paths: paths).resolvedProfile(request.first)).isSurround else {
                 throw ControlRequestError.invalid("Windows Surround must match the destination profile's spatial processing.")
             }
-            return ["effect": try controller.changeOptions(request.first, updates: item.options).rawValue]
+            return ["effect": try controller.changeOptions(request.first, updates: item.importUpdates).rawValue]
         case .replaceWindowsCollection:
             let result = try controller.importWindowsCollection(request.inputs[0], mode: .replace)
             return ["imported": result.importedCount, "skipped": result.skippedCount]

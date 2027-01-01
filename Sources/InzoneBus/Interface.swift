@@ -17,23 +17,33 @@ enum ControlBus {
 }
 
 struct Signature {
+    let operation: StaticString
+    let wireName: StaticString
     let input: StaticString
     let output: StaticString
 
     var returnsFile: Bool { Int(output.utf8Start.pointee) == SD_BUS_TYPE_UNIX_FD }
 }
 
-func controlMethods(_ visit: (StaticString, StaticString, StaticString) -> Void) {
+private func controlMethods(_ emit: (StaticString, Signature) -> Void) {
+    // Keep the old methods for existing clients. New clients must require the
+    // result-bearing methods even if the bus owner changes after GetState.
+    func visit(_ name: StaticString, _ input: StaticString, _ output: StaticString,
+               requiring checked: StaticString? = nil) {
+        let signature = Signature(operation: name, wireName: checked ?? name, input: input, output: output)
+        emit(name, signature)
+        if let checked { emit(checked, signature) }
+    }
     visit("GetState", "", "s")
     visit("ActivateProfile", "s", "s")
-    visit("SetProfileOptions", "ss", "s")
+    visit("SetProfileOptions", "ss", "s", requiring: "SetProfileOptionsWithResult")
     visit("SetDeviceField", "si", "s")
     visit("SetPlaybackVolume", "si", "s")
     visit("SetHostField", "si", "s")
-    visit("CreateProfile", "ss", "s")
+    visit("CreateProfile", "ss", "s", requiring: "CreateProfileWithResult")
     visit("RenameProfile", "ss", "s")
     visit("DeleteProfile", "s", "s")
-    visit("ApplyPreset", "ss", "s")
+    visit("ApplyPreset", "ss", "s", requiring: "ApplyPresetWithResult")
     visit("BindApplication", "ssi", "s")
     visit("RemoveApplication", "s", "s")
     visit("SetAutomationEnabled", "b", "s")
@@ -54,10 +64,8 @@ func controlMethods(_ visit: (StaticString, StaticString, StaticString) -> Void)
 
 func signature(for method: CString) -> Signature? {
     var found: Signature?
-    controlMethods { name, input, output in
-        if strcmp(method, cString(name)) == 0 {
-            found = Signature(input: input, output: output)
-        }
+    controlMethods { name, signature in
+        if strcmp(method, cString(name)) == 0 { found = signature }
     }
     return found
 }
@@ -81,8 +89,12 @@ private func describeInterface(_ emit: (UnsafePointer<UInt8>, Int) -> Void) {
     func text(_ value: StaticString) { emit(value.utf8Start, value.utf8CodeUnitCount) }
     text("<node><interface name=\"org.freedesktop.DBus.Introspectable\">")
     text("<method name=\"Introspect\"><arg type=\"s\" direction=\"out\"/></method></interface>")
-    text("<interface name=\"dev.zeroday0619.Control1\">")
-    controlMethods { name, input, output in
+    text(#"<interface name="org.freedesktop.DBus.Properties">"#)
+    text(#"<method name="GetAll"><arg direction="in" type="s"/><arg direction="out" type="a{sv}"/></method></interface>"#)
+    text(#"<interface name="dev.zeroday0619.Control1">"#)
+    controlMethods { name, signature in
+        let input = signature.input
+        let output = signature.output
         text("<method name=\"")
         text(name)
         text("\">")

@@ -7,12 +7,15 @@ public struct InstallCoordinatorOptions: Sendable {
     public let home: URL
     public let binary: URL
     public let payload: URL?
+    public let companionBinaries: [String: URL]
 
-    public init(repository: URL, home: URL, binary: URL, payload: URL? = nil) {
+    public init(repository: URL, home: URL, binary: URL, payload: URL? = nil,
+                companionBinaries: [String: URL] = [:]) {
         self.repository = repository
         self.home = home
         self.binary = binary
         self.payload = payload
+        self.companionBinaries = companionBinaries
     }
 }
 
@@ -72,7 +75,7 @@ public struct InstallCoordinator {
             home: options.home,
             binary: options.binary,
             payload: options.payload,
-            expectedPluginSHA256: sources.pluginDigest
+            expectedPluginSHA256: sources.pluginDigest, companionBinaries: options.companionBinaries
         ))
 
         let arguments = [

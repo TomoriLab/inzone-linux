@@ -9,6 +9,14 @@ public struct WindowsSoundProfile {
     public let options: [String: Any]
     public let source: Data
 
+    /// Importing an entry without the Linux extension restores template
+    /// inheritance, even when the destination previously had an override.
+    public var importUpdates: [String: Any] {
+        var updates = options
+        if updates["playback_frames"] == nil { updates["playback_frames"] = NSNull() }
+        return updates
+    }
+
     public init(
         identifier: String? = nil, name: String, surround: Bool,
         templateProfile: String? = nil,
