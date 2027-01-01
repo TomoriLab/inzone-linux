@@ -6,13 +6,24 @@ import PackageDescription
 // Swift Build 6.4 appends -static-stdlib after per-target flags. The embedded
 // Swift module lives in lib/swift, even when the host links swift_static.
 private let environment = Context.environment
-private let compilers = [environment["SWIFTC"], environment["SWIFT_EXEC"]].compactMap { $0 } +
-    (environment["PATH"] ?? "").split(separator: ":").map { $0 + "/swiftc" }
-private let embeddedModules = compilers.filter { $0.hasPrefix("/") }.map {
-    URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("lib/swift/embedded").path
-}.first { FileManager.default.fileExists(atPath: $0 + "/Swift.swiftmodule") }
-private let embeddedSearchPath = embeddedModules.map { ["-I", $0] } ?? []
+private let embeddedSearchPath: [String] = {
+    let compiler = environment["SWIFT_EXEC"] ?? environment["SWIFTC"] ?? "swiftc"
+    let candidates = compiler.contains("/") ? [compiler] :
+        (environment["PATH"] ?? "").split(separator: ":").map { String($0) + "/" + compiler }
+    // Stop at the selected executable. A later PATH entry can be a different
+    // Swift release whose serialized Embedded modules are incompatible.
+    guard let selected = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return [] }
+    let compilerRoot = URL(fileURLWithPath: selected).resolvingSymlinksInPath()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let resources = environment["INZONE_SWIFT_RESOURCES"].flatMap {
+        $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+    } ?? compilerRoot.appendingPathComponent("lib/swift")
+    let directory = resources.appendingPathComponent("embedded")
+    guard FileManager.default.fileExists(atPath: directory.appendingPathComponent("Swift.swiftmodule").path) else {
+        return []
+    }
+    return ["-I", directory.path]
+}()
 
 private let commandSettings: [SwiftSetting] = [
     .enableExperimentalFeature("Embedded"),

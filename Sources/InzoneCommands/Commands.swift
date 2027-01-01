@@ -42,6 +42,9 @@ func request(for args: [String]) throws(CommandFailure) -> Request {
         if matches(action, "rename"), count == 2 { return Request("RenameProfile", args[2], args[3]) }
         if matches(action, "delete"), count == 1 { return Request("DeleteProfile", args[2]) }
         if matches(action, "set"), count == 3 {
+            if args[3].withCString({ strcasestr($0, "firmware") != nil }) {
+                throw .usage("Firmware versions are read-only.")
+            }
             guard parseJSON(args[4]) != nil else { throw .usage("The option value must be JSON.") }
             // Keep the value's original spelling so the service can reject fractional integers.
             return Request("SetProfileOptions", args[2], "{" + quoted(args[3]) + ":" + args[4] + "}")
@@ -59,13 +62,16 @@ func request(for args: [String]) throws(CommandFailure) -> Request {
         let device = matches(group, "device")
         if matches(action, "status"), count == 0 { return Request("GetState", view: device ? .device : .host) }
         if matches(action, "set"), count == 2, let value = Int32(args[3]) {
-            if device && args[2].withCString({ strcasestr($0, "firmware") != nil }) {
+            if args[2].withCString({ strcasestr($0, "firmware") != nil }) {
                 throw .usage("Firmware versions are read-only.")
             }
             if !device && matches(args[2], "playback_volume") {
                 guard (0...100).contains(value) else { throw invalid }
-                let state = try Request("GetState").execute()
+                let state = try Request("GetState", view: .state).execute()
                 guard let object = parseJSON(state) else { throw CommandFailure.badResponse }
+                guard matches(object["supports_playback_volume"]?.encoded ?? "", "true") else {
+                    throw CommandFailure.outdatedService
+                }
                 guard let sink = object["playback_sink"]?.string else {
                     throw CommandFailure(1, "output_unavailable", "No active INZONE playback output.")
                 }
@@ -117,10 +123,10 @@ public func runCommand(_ argc: Int32, _ argv: Arguments, environment: Arguments)
     if json { args.removeFirst() }
     do {
         if args.isEmpty || (args.count == 1 && (matches(args[0], "--help") || matches(args[0], "-h"))) {
-            success(json: json, data: "{\"help\":" + quoted(help) + "}", text: help)
+            try success(json: json, data: "{\"help\":" + quoted(help) + "}", text: help)
         } else if args.count == 1 && matches(args[0], "gui") {
             try launchGUI(environment: environment)
-            success(json: json, data: #"{"launched":true}"#, text: "Desktop launched.")
+            try success(json: json, data: #"{"launched":true}"#, text: "Desktop launched.")
         } else {
             let command = try request(for: args)
             let text = try command.execute()
@@ -128,9 +134,10 @@ public func runCommand(_ argc: Int32, _ argv: Arguments, environment: Arguments)
         }
         return 0
     } catch {
-        if json {
-            writeLine(#"{"version":1,"ok":false,"error":{"code":"# + quoted(error.code)
-                      + #","message":"# + quoted(error.message) + "}}")
+        if json && !matches(error.code, "output_error") {
+            let document = #"{"version":1,"ok":false,"error":{"code":"# + quoted(error.code)
+                + #","message":"# + quoted(error.message) + "}}"
+            if !writeLine(document) { writeLine("Cannot write standard output.", to: STDERR_FILENO) }
         } else {
             writeLine(safeText(error.message), to: STDERR_FILENO)
         }
