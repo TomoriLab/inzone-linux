@@ -59,12 +59,29 @@ func publish(_ text: String, to path: String) throws(CommandFailure) {
     try publish(UnsafeRawPointer(source), count: strlen(source), to: path, replace: true)
 }
 
+private func createParents(of destination: String) throws(CommandFailure) {
+    guard let buffer = strdup(destination) else { throw .io("Cannot allocate output path") }
+    defer { free(buffer) }
+    var cursor = buffer + 1
+    while cursor.pointee != 0 {
+        if cursor.pointee == 47 {
+            cursor.pointee = 0
+            if mkdir(buffer, 0o700) != 0 && inzone_command_errno().pointee != EEXIST {
+                throw .io("Cannot create output directory")
+            }
+            cursor.pointee = 47
+        }
+        cursor += 1
+    }
+}
+
 private func publish(
     _ bytes: UnsafeRawPointer, count: Int, to path: String, replace: Bool
 ) throws(CommandFailure) {
     // Stage in the target directory so a failed write cannot truncate an existing export.
     let destination = expanded(path)
     guard !destination.isEmpty, destination.utf8.last != 47 else { throw .usage("Expected an output file.") }
+    try createParents(of: destination)
     guard let temporary = strdup(destination + ".inzone-XXXXXX") else { throw .io("Cannot allocate output path") }
     defer { free(temporary) }
     let fd = mkostemp(temporary, O_CLOEXEC)
@@ -117,8 +134,11 @@ func sibling(_ name: String) throws(CommandFailure) -> String {
     return String(cString: pointer) + name
 }
 
-func launchGUI(environment: Arguments) throws(CommandFailure) {
-    let path = try sibling("inzone-gui")
+func launchGUI(environment: Arguments, waitForExit: Bool = false) throws(CommandFailure) {
+    var path = try sibling("inzone-gui")
+    if waitForExit, access(path, X_OK) != 0, let local = homePath(".local/bin/inzone-gui") {
+        path = local
+    }
     guard access(path, X_OK) == 0 else {
         throw CommandFailure(1, "gui_unavailable", "The desktop interface is not installed. Run make gui-install.")
     }
@@ -127,12 +147,24 @@ func launchGUI(environment: Arguments) throws(CommandFailure) {
     var actions = posix_spawn_file_actions_t()
     guard posix_spawn_file_actions_init(&actions) == 0 else { throw .io("Cannot prepare desktop launch") }
     defer { posix_spawn_file_actions_destroy(&actions) }
-    // Keep the JSON stream private to this command after the child starts.
-    guard posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO) == 0 else {
-        throw .io("Cannot redirect desktop output")
+    // A detached desktop must not keep either of the caller's pipes open.
+    for fd in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] where !waitForExit {
+        let flags = fd == STDIN_FILENO ? O_RDONLY : O_WRONLY
+        let result = posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", flags, 0)
+        guard result == 0 else { throw CommandFailure(1, "gui_unavailable", String(cString: strerror(result))) }
     }
     var child: pid_t = 0
     var arguments: [UnsafeMutablePointer<CChar>?] = [executable, nil]
     let status = posix_spawn(&child, executable, &actions, nil, &arguments, environment)
     guard status == 0 else { throw CommandFailure(1, "gui_unavailable", String(cString: strerror(status))) }
+    guard waitForExit else { return }
+    var disposition: Int32 = 0
+    while waitpid(child, &disposition, 0) < 0 {
+        if inzone_command_errno().pointee != EINTR { throw .io("Cannot wait for the desktop interface") }
+    }
+    if disposition != 0 {
+        let signal = disposition & 0x7f
+        let reason = signal == 0 ? "status \(disposition >> 8)" : "signal \(signal)"
+        throw CommandFailure(1, "gui_failed", "The desktop interface exited with \(reason).")
+    }
 }

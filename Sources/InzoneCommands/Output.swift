@@ -23,16 +23,24 @@ func matches(_ value: String, _ expected: String) -> Bool {
     value.utf8.elementsEqual(expected.utf8)
 }
 
-func writeLine(_ text: String, to fd: Int32 = STDOUT_FILENO) {
+@discardableResult
+func writeLine(_ text: String, to fd: Int32 = STDOUT_FILENO) -> Bool {
     (text + "\n").withCString { pointer in
         var offset = 0
         let length = strlen(pointer)
         while offset < length {
             let count = write(fd, pointer + offset, length - offset)
             if count < 0 && inzone_command_errno().pointee == EINTR { continue }
-            guard count > 0 else { break }
+            guard count > 0 else { return false }
             offset += count
         }
+        return true
+    }
+}
+
+func writeOutput(_ text: String) throws(CommandFailure) {
+    guard writeLine(text) else {
+        throw CommandFailure(1, "output_error", "Cannot write standard output. Check state before repeating a change.")
     }
 }
 
@@ -74,17 +82,17 @@ func safeText(_ text: String, json: Bool = false, quote: Bool = false) -> String
     return output
 }
 
-func success(json: Bool, data: String, text: String) {
+func success(json: Bool, data: String, text: String) throws(CommandFailure) {
     if json {
-        writeLine(#"{"version":1,"ok":true,"data":"# + safeText(data, json: true) + "}")
+        try writeOutput(#"{"version":1,"ok":true,"data":"# + safeText(data, json: true) + "}")
     } else {
-        writeLine(text)
+        try writeOutput(text)
     }
 }
 
 extension Request {
     func display(_ response: String, json: Bool) throws(CommandFailure) {
-        guard let object = parseJSON(response) else { throw .badResponse }
+        let object = try responseDocument(response)
         let result = object["result"]
         let payload: JSONValue?
         switch view {
@@ -95,18 +103,44 @@ extension Request {
             guard let profile = object["active_profile"]?.string else { throw .badResponse }
             let device = object["device"]
             let connected = matches(device?["connected"]?.encoded ?? "", "true")
-            let headset = connected ? device?["device_name"]?.string ?? "Connected" : "Unavailable"
-            let readable = "Active profile  " + safeText(profile) + "\nHeadset         " + safeText(headset)
-            success(json: json, data: object.encoded, text: readable)
+            var headset = connected ? device?["device_name"]?.string ?? "Connected" : "Unavailable"
+            if matches(object["device_stale"]?.encoded ?? "", "true") {
+                headset += " (last confirmed status)"
+            } else if device?["incomplete_reports"] != nil {
+                headset += " (incomplete status)"
+            }
+            let issue = object["profile_error"]?.string ?? ""
+            let active = issue.isEmpty ? profile : "Unavailable (" + issue + ")"
+            let readable = "Active profile  " + safeText(active) + "\nHeadset         " + safeText(headset)
+            try success(json: json, data: object.encoded, text: readable)
             return
         case .profiles: payload = object["profiles"]
         case .presets: payload = object["presets"]
-        case .device: payload = object["device"]
-        case .host: payload = object["host_levels"]
-        case .rules: payload = object["automation"]
+        case .device:
+            if let issue = object["device_error"]?.string, !issue.isEmpty {
+                throw CommandFailure(1, "device_unavailable", issue)
+            }
+            guard case .object(var fields) = object["device"] else { throw .badResponse }
+            if matches(object["device_stale"]?.encoded ?? "", "true") {
+                fields.append(("device_stale", .literal("true")))
+                if let age = object["device_age_ms"] { fields.append(("device_age_ms", age)) }
+            }
+            payload = .object(fields)
+        case .host:
+            guard case .object(let fields) = object["host_levels"] else { throw .badResponse }
+            if let issue = object["audio_error"]?.string, !issue.isEmpty {
+                if fields.isEmpty { throw CommandFailure(1, "audio_unavailable", issue) }
+                writeLine(safeText(issue), to: STDERR_FILENO)
+            }
+            payload = object["host_levels"]
+        case .rules:
+            if let issue = object["automation_error"]?.string, !issue.isEmpty {
+                throw CommandFailure(1, "automation_unavailable", issue)
+            }
+            payload = object["automation"]
         case .settings, .windows, .cleanup: payload = object
         case .export:
-            success(json: json, data: response, text: "Export complete.")
+            try success(json: json, data: response, text: "Export complete.")
             return
         case .mutation:
             let detail = result?.encoded ?? "{}"
@@ -116,7 +150,7 @@ extension Request {
                 message = matches(effect, "saved") ? "Profile saved." : "Profile applied."
             } else if result != nil { message = safeText(detail, json: true) }
             else { message = "Done." }
-            success(json: json, data: detail, text: message)
+            try success(json: json, data: detail, text: message)
             return
         }
         guard let data = payload?.encoded else { throw .badResponse }
@@ -125,10 +159,10 @@ extension Request {
                 guard let id = profile["id"]?.string, let name = profile["name"]?.string else {
                     throw .badResponse
                 }
-                writeLine(safeText(id) + "\t" + safeText(name))
+                try writeOutput(safeText(id) + "\t" + safeText(name))
             }
             return
         }
-        success(json: json, data: data, text: safeText(data, json: true))
+        try success(json: json, data: data, text: safeText(data, json: true))
     }
 }

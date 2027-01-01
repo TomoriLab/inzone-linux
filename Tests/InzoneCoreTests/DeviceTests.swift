@@ -198,6 +198,20 @@ final class DeviceTests: XCTestCase {
         }
     }
 
+    func testPlaybackSinkRemovedDuringQueryIsUnavailable() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for message in ["No such entity", "Connection refused"] {
+            let runner = DeviceRunner { args in
+                if args == ["pactl", "get-default-sink"] { return .success(ProfileController.game) }
+                return .failure(CommandError(arguments: args, status: 1, output: message))
+            }
+            let controller = ProfileController(paths: InzonePaths(home: directory), runner: runner)
+            if message == "No such entity" { XCTAssertNil(try controller.playbackVolume()) }
+            else { XCTAssertThrowsError(try controller.playbackVolume()) }
+        }
+    }
+
     func testPlaybackVolumeRefusesHardwareFallbackDuringRebuild() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

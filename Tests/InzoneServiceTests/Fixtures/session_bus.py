@@ -28,6 +28,21 @@ client.inzone_dbus_call_full.argtypes = [
 ]
 
 
+def wait_for_marker(stream, marker, timeout):
+    """Read raw chunks so buffered warnings cannot hide a later marker."""
+    limit = time.monotonic() + timeout
+    received = bytearray()
+    while marker not in received:
+        remaining = limit - time.monotonic()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise AssertionError(f"Timed out waiting for {marker!r}: {received[-4096:]!r}")
+        block = os.read(stream.fileno(), 4096)
+        if not block:
+            raise AssertionError(f"GUI exited before {marker!r}: {received[-4096:]!r}")
+        received.extend(block)
+    return bytes(received)
+
+
 def transfer(method, first="", value=0, fd1=-1, fd2=-1, expected_error=None):
     reply, name, message = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
     output = ctypes.c_int(-1)
@@ -95,6 +110,7 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
             time.sleep(0.02)
         state = call("GetState")
         assert state["version"] == 1
+        assert state["supports_inactive_edits"] and state["supports_playback_volume"]
         assert state["active_profile"] == "original"
         assert state["device"]["connected"] is False
         assert len(state["profiles"]) == 5
@@ -140,23 +156,21 @@ Window {
             }
         }
     }
-    Timer { interval: 4000; running: true; onTriggered: Qt.exit(3) }
+    Timer { interval: 17000; running: true; onTriggered: Qt.exit(3) }
 }
 """)
+            probe_env = dict(environment, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                             QT_LOGGING_RULES="qml.debug=true", QT_FORCE_STDERR_LOGGING="1",
+                             QT_MESSAGE_PATTERN="%{message}")
             gui = subprocess.Popen([desktop], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   env=dict(environment, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+                                   env=probe_env, bufsize=0)
             try:
-                while True:
-                    assert select.select([gui.stdout], [], [], 4)[0], "GUI did not load the initial state"
-                    line = gui.stdout.readline()
-                    assert line, "The GUI exited before the initial state"
-                    if b"waiting-for-cli" in line:
-                        break
+                initial = wait_for_marker(gui.stdout, b"waiting-for-cli", 6)
                 created = subprocess.check_output(
                     [Path(service_binary).with_name("inzonectl"), "--json", "profile", "create", "From inzonectl"],
                     env=environment, timeout=4)
                 diagnostics, _ = gui.communicate(timeout=6)
-                assert gui.returncode == 0 and b"cli-change-observed" in diagnostics, diagnostics
+                assert gui.returncode == 0 and b"cli-change-observed" in diagnostics, initial + diagnostics
                 call("DeleteProfile", json.loads(created)["data"]["id"])
             finally:
                 if gui.poll() is None:
@@ -168,6 +182,20 @@ Window {
         ], text=True)
         assert 'interface name="dev.zeroday0619.Control1"' in introspection
         assert 'signal name="StateChanged"' in introspection
+        properties = ["busctl", "--user", "call", "dev.zeroday0619", "/dev/zeroday0619",
+                      "org.freedesktop.DBus.Properties", "GetAll", "s"]
+        assert subprocess.check_output(properties + ["dev.zeroday0619.Control1"], text=True).strip() == "a{sv} 0"
+        assert subprocess.run(properties + ["dev.zeroday0619.Missing"], capture_output=True).returncode != 0
+        for method in ("SetProfileOptions", "CreateProfile", "ApplyPreset"):
+            assert f'method name="{method}"' in introspection
+            assert f'method name="{method}WithResult"' in introspection
+        # Existing clients still call the original names directly.
+        subprocess.check_output([
+            "busctl", "--user", "call", "dev.zeroday0619", "/dev/zeroday0619",
+            "dev.zeroday0619.Control1", "CreateProfile", "ss", "Legacy", "music",
+        ], text=True)
+        legacy_id = next(p["id"] for p in call("GetState")["profiles"] if p["name"] == "Legacy")
+        call("DeleteProfile", legacy_id)
         state = call("CreateProfile", "D-Bus profile", "voice")
         profile = next(profile for profile in state["profiles"] if not profile["built_in"])
         identifier = profile["id"]
