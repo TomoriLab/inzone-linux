@@ -33,6 +33,7 @@ QML_DEPENDENCIES = {
 REQUIRED_FILES = (
     "usr/share/inzone-linux/gui/Main.qml",
     "usr/share/inzone-linux/gui/components/HostVolume.qml",
+    "usr/share/inzone-linux/gui/components/PendingSlider.qml",
     "usr/share/inzone-linux/gui/components/AcrylicSurface.qml",
     "usr/share/inzone-linux/gui/components/SetupDialog.qml",
     "usr/share/inzone-linux/gui/shaders/acrylic.frag.qsb",

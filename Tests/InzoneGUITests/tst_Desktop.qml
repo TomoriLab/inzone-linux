@@ -649,6 +649,25 @@ TestCase {
         picker.activated(5);
         compare(JSON.parse(mockBackend.calls[1].second), {playback_frames: null});
     }
+    function test_frameSelectionSurvivesTemplateChanges_data() {
+        return [{tag: "inherited", inherited: true}, {tag: "explicit", inherited: false}];
+    }
+    function test_frameSelectionSurvivesTemplateChanges(data) {
+        var state = fixture();
+        state.profiles.forEach(function(profile, index) {
+            profile.template_playback_frames = index === 0 ? 256 : 512;
+            profile.playback_frames_inherited = data.inherited;
+            profile.options.playback_frames = data.inherited ? profile.template_playback_frames : 64;
+        });
+        mockBackend.stateJSON = JSON.stringify(state);
+        var picker = control("playbackFrames");
+        var index = data.inherited ? 5 : 1;
+        tryCompare(picker, "currentIndex", index);
+        desktop.selectedProfileId = "music";
+        tryCompare(picker, "currentIndex", index);
+        tryVerify(function() { return picker.currentText.indexOf(data.inherited ? "512" : "64") >= 0; });
+        compare(mockBackend.calls.length, 0);
+    }
     function test_playbackFramesHiddenForVoiceAndOlderService() {
         var picker = control("playbackFrames");
         var state = fixture();
@@ -736,6 +755,10 @@ TestCase {
         compare(mockBackend.calls.length, 0);
     }
     function test_deleteDialogHasKeyboardFocus() {
+        var state = fixture();
+        state.profiles.push({id: "studio", name: "Studio", built_in: false, options: state.profiles[0].options});
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.selectedProfileId = "studio";
         desktop.confirmDeleteProfile();
         wait(30);
         tryCompare(control("deleteProfileDialog"), "activeFocus", true);
@@ -899,6 +922,89 @@ TestCase {
         mockBackend.busy = false;
         compare(volume.value, 38);
     }
+    function test_microphoneChangeSurvivesPageSwitchAndRefresh() {
+        desktop.currentPage = 1;
+        wait(50);
+        var volume = control("hostVolume_mic_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.4, volume.height / 2);
+        var requested = Math.round(volume.value);
+        desktop.currentPage = 0;
+        var state = fixture();
+        state.host_levels.mic_volume = 20;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(280);
+        compare(mockBackend.calls.length, 1);
+        compare(mockBackend.calls[0].first, "mic_volume");
+        compare(mockBackend.calls[0].value, requested);
+    }
+    function test_playbackHandleClickWithoutMotionDoesNotWrite() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.handle.x + volume.handle.width / 2, volume.height / 2);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_sameSinkProfileSwitchCancelsPendingPlayback() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.75, volume.height / 2);
+        var state = fixture();
+        state.active_profile = "music";
+        state.playback_sink = "inzone.sony-downmix";
+        state.host_levels.playback_volume = 38;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+        compare(volume.value, 38);
+    }
+    function test_hiddenDuplicateHardwareSliderDoesNotWrite() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_game_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.75, volume.height / 2);
+        var state = fixture();
+        state.playback_sink = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game";
+        state.host_levels.playback_volume = 60;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_deviceSliderPreservesTheGestureAcrossStatusRefresh() {
+        var state = fixture();
+        state.device.fields.anc = 2;
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.currentPage = 2;
+        wait(50);
+        var volume = findChild(control("noiseControlFields").itemAt(1), "deviceSlider");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.63, volume.height / 2);
+        var requested = Math.round(volume.value);
+        state.device.fields.ambient_level = 2;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(330);
+        compare(mockBackend.calls.length, 1);
+        compare(mockBackend.calls[0].first, "ambient_level");
+        compare(mockBackend.calls[0].value, requested);
+    }
+    function test_playbackGestureAbortsWhenSinkChangesDuringDrag() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mousePress(volume, volume.handle.x + 9, volume.height / 2);
+        mouseMove(volume, volume.width * 0.64, volume.height / 2);
+        var state = fixture();
+        state.playback_sink = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat";
+        state.host_levels.playback_volume = 20;
+        mockBackend.stateJSON = JSON.stringify(state);
+        mouseMove(volume, volume.width * 0.8, volume.height / 2);
+        mouseRelease(volume, volume.width * 0.8, volume.height / 2);
+        wait(275);
+        compare(mockBackend.calls.length, 0);
+        compare(volume.value, 20);
+    }
     function test_failedMicrophoneVolumeRestoresReportedState() {
         desktop.currentPage = 1;
         wait(50);
@@ -913,6 +1019,51 @@ TestCase {
         mockBackend.errorMessage = "Microphone volume could not be applied.";
         mockBackend.busy = false;
         compare(volume.value, 70);
+    }
+    function test_profileDialogCannotRetargetAfterRemoval_data() {
+        return [{tag: "create", operation: "create"}, {tag: "rename", operation: "rename"},
+                {tag: "delete", operation: "delete"}];
+    }
+    function test_profileDialogCannotRetargetAfterRemoval(data) {
+        var state = fixture();
+        state.active_profile = data.operation === "create" ? "original" : "balanced";
+        state.profiles.push({id: "studio", name: "Studio", built_in: false, options: state.profiles[0].options});
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.selectedProfileId = "studio";
+        if (data.operation === "delete") desktop.confirmDeleteProfile();
+        else desktop.openProfileDialog(data.operation === "rename");
+        var dialog = control(data.operation === "delete" ? "deleteProfileDialog" : "profileDialog");
+        tryCompare(dialog, "visible", true);
+        if (data.operation !== "delete") control("profileNameField").text = "Recording";
+        state.profiles.pop();
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(desktop, "selectedProfileId", "balanced");
+        if (dialog.visible) dialog.accept();
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_appRuleRetainsExplicitProfileAcrossRefresh() {
+        desktop.currentPage = 3;
+        var picker = control("applicationProfileSelector");
+        picker.currentIndex = 1;
+        picker.activated(1);
+        compare(picker.currentValue, "music");
+        var state = fixture();
+        state.profiles[1].name = "Music renamed";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentValue", "music");
+        state.profiles.pop();
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentIndex", -1);
+    }
+    function test_refreshPreservesTheDisplayedSelection() {
+        desktop.selectedProfileId = "music";
+        var picker = control("profileSelector");
+        tryCompare(picker, "currentValue", "music");
+        var state = fixture();
+        state.profiles[0].name = "Balanced renamed";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "currentValue", "music");
+        compare(desktop.selectedProfileId, "music");
     }
     function test_profileDialogKeyboardCancel() {
         desktop.openProfileDialog(false);

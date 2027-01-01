@@ -287,7 +287,7 @@ and profile verification details. CLI commands also copy debug records to standa
 ```sh
 inzone-profile --debug fps
 inzone-profile --debug --set fps drc 2
-INZONE_DEBUG=1 inzone-profile
+INZONE_DEBUG=1 inzone-profile --status
 tail -f ~/.local/state/inzone-linux/debug.log
 ```
 
@@ -407,7 +407,9 @@ are limited to 16 MiB and 256 entries. Linux-only options that cannot be represe
 without loss cause export to fail instead of being silently dropped.
 
 The Linux extension `x-inzone-linux-playback-frames` stores explicit Game block
-sizes, including 64. A profile without that field inherits its template.
+sizes, including 64. Importing a single profile without that field clears the
+destination override so it inherits its template. Collection entries without
+that field also inherit their templates.
 
 Acceptance by INZONE Hub and preservation of the Linux extensions
 after Hub loads and saves the file remain `Verification required`. When a unique

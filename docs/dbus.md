@@ -84,6 +84,7 @@ previous state and display the diagnostic.
 | Key | Contents |
 | --- | --- |
 | `version` | Integer schema version |
+| `supports_inactive_edits` | When true, editing an inactive profile preserves routing and automation. Older services omit this flag and may switch profiles on edit. |
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `playback_frame_choices` | Allowed numeric frame sizes. Each profile reports `template_playback_frames`, `playback_frames_inherited` and the resolved `options.playback_frames`. These per-profile values replace the global `default_playback_frames`. |

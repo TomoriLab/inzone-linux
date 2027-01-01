@@ -45,6 +45,34 @@ final class ControlServiceTests: XCTestCase {
         XCTAssertNotNil(cache.poll(read: busy)["device_error"])
     }
 
+    func testBusyAfterWriteUsesOnlyTheVerifiedSnapshot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("device.lock")
+        let owner = try FileLock(url: url)
+        defer { withExtendedLifetime(owner) {} }
+        func busy() throws -> [String: Any] {
+            _ = try FileLock(url: url)
+            XCTFail("Expected the lock to be held.")
+            return [:]
+        }
+        var cache = DeviceStatusCache()
+        _ = cache.poll { ["connected": true, "volume": 4] }
+        let confirmed = try cache.writeAndRefresh(write: {}, read: { ["connected": true, "volume": 7] })
+        XCTAssertEqual(confirmed["device_stale"] as? Bool, false)
+        let stale = cache.poll(read: busy)
+        XCTAssertEqual(stale["device_stale"] as? Bool, true)
+        XCTAssertEqual((stale["device"] as? [String: Any])?["volume"] as? Int, 7)
+        XCTAssertThrowsError(try cache.writeAndRefresh(
+            write: { throw InzoneError.message("Write failed") },
+            read: { XCTFail("Unexpected snapshot"); return [:] }
+        ))
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+        let missing = try cache.writeAndRefresh(write: {}, read: { throw InzoneError.message("Read failed") })
+        XCTAssertEqual(missing["device_error"] as? String, "Read failed")
+        XCTAssertNotNil(cache.poll(read: busy)["device_error"])
+    }
+
     func testGetStateDoesNotApplyAnOperation() throws {
         let backend = RecordingBackend()
         let result = try ControlDispatcher(backend: backend).handle(method: "GetState")
@@ -122,6 +150,7 @@ final class ControlServiceTests: XCTestCase {
             return try XCTUnwrap(JSONSupport.decode(Data(text.utf8)) as? [String: Any])
         }
         let initial = try state("GetState")
+        XCTAssertEqual(initial["supports_inactive_edits"] as? Bool, true)
         XCTAssertEqual((initial["profiles"] as? [[String: Any]])?.count, 5)
         XCTAssertEqual((initial["device"] as? [String: Any])?["connected"] as? Bool, false)
         XCTAssertFalse((initial["device_error"] as? String)?.isEmpty ?? true)
