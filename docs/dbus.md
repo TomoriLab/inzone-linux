@@ -23,7 +23,10 @@ user unit. The activation file starts the systemd user unit
 `inzone-control.service` on the first request. No system bus policy or root
 service is required. D-Bus introspection is available at the object path.
 
-The GUI opens a separate connection for each call with a 90-second reply timeout.
+The GUI keeps a session-bus subscription to `StateChanged`. It combines pending
+notifications into one refresh after local edits finish. Each call uses its own
+connection with a 90-second reply timeout. The five-second refresh also covers
+watcher changes and connection recovery.
 The service executes requests serially and releases the HID device between
 requests. Device writes wait up to five seconds for the
 device lock. Background reads never wait for the lock.

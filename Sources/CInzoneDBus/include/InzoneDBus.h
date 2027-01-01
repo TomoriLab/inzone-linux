@@ -39,6 +39,11 @@ int inzone_dbus_call_full(const char *method, const char *first, const char *sec
 int inzone_dbus_copy_file(int fd, size_t limit, void **bytes, size_t *length);
 int inzone_dbus_data_file(const void *bytes, size_t length);
 int inzone_dbus_serve(inzone_dbus_handler handler, void *context, char **error_message);
+/* Use each subscription on one serial queue. Poll returns 1 on change, 0 when idle,
+ * and a negative errno on disconnect. Close a failed subscription before reopening. */
+void *inzone_dbus_subscribe(void);
+int inzone_dbus_poll_changes(void *subscription);
+void inzone_dbus_unsubscribe(void *subscription);
 void inzone_dbus_free(char *value);
 
 #ifdef __cplusplus

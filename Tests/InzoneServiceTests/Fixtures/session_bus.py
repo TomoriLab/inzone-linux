@@ -3,6 +3,8 @@
 import ctypes
 import json
 import os
+import select
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -113,6 +115,53 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
             )
             displayed = json.loads(diagnostics.read_text())["availableProfileCount"]
             assert displayed == len(state["profiles"]), f"The desktop displayed {displayed} profiles from the service."
+            # The probe refreshes once. Only a StateChanged notification can reveal the CLI edit.
+            probe = Path(directory, "gui-probe")
+            probe.mkdir()
+            desktop = probe / "inzone-gui"
+            shutil.copy2(sys.argv[3], desktop)
+            (probe / "Main.qml").write_text("""import QtQuick
+Window {
+    id: window
+    visible: true
+    required property QtObject backend
+    Component.onCompleted: backend.refresh()
+    Timer {
+        interval: 25; repeat: true; running: true
+        property bool ready: false
+        onTriggered: {
+            window.backend.poll()
+            if (!window.backend.connected || window.backend.refreshing) return
+            let state = JSON.parse(window.backend.stateJSON)
+            if (!ready) { ready = true; console.log("waiting-for-cli") }
+            if (state.profiles.some(row => row.name === "From inzonectl")) {
+                if (state.result || window.backend.busy || window.backend.notice.length > 0) Qt.exit(2)
+                else { console.log("cli-change-observed"); Qt.quit() }
+            }
+        }
+    }
+    Timer { interval: 4000; running: true; onTriggered: Qt.exit(3) }
+}
+""")
+            gui = subprocess.Popen([desktop], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   env=dict(environment, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+            try:
+                while True:
+                    assert select.select([gui.stdout], [], [], 4)[0], "GUI did not load the initial state"
+                    line = gui.stdout.readline()
+                    assert line, "The GUI exited before the initial state"
+                    if b"waiting-for-cli" in line:
+                        break
+                created = subprocess.check_output(
+                    [Path(service_binary).with_name("inzonectl"), "--json", "profile", "create", "From inzonectl"],
+                    env=environment, timeout=4)
+                diagnostics, _ = gui.communicate(timeout=6)
+                assert gui.returncode == 0 and b"cli-change-observed" in diagnostics, diagnostics
+                call("DeleteProfile", json.loads(created)["data"]["id"])
+            finally:
+                if gui.poll() is None:
+                    gui.terminate()
+                    gui.wait(timeout=3)
         introspection = subprocess.check_output([
             "busctl", "--user", "--xml-interface", "introspect",
             "dev.zeroday0619", "/dev/zeroday0619",

@@ -20,6 +20,48 @@ private final class DesktopWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.zeroday0619.desktop.requests")
     private let lock = NSLock()
     private var replies: [DesktopReply] = []
+    private var refreshPending = false
+    private var subscription: UnsafeMutableRawPointer?
+    private var retryAfter: TimeInterval = 0
+    private let observer: DispatchSourceTimer
+
+    init() {
+        observer = DispatchSource.makeTimerSource(queue: queue)
+        observer.setEventHandler { [weak self] in self?.observeState() }
+        observer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(20))
+        observer.resume()
+    }
+
+    deinit {
+        observer.cancel()
+        inzone_dbus_unsubscribe(subscription)
+    }
+
+    private func observeState() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if subscription == nil {
+            guard now >= retryAfter else { return }
+            subscription = inzone_dbus_subscribe()
+            guard subscription != nil else { retryAfter = now + 5; return }
+        }
+        let status = inzone_dbus_poll_changes(subscription)
+        if status < 0 {
+            inzone_dbus_unsubscribe(subscription)
+            subscription = nil
+            retryAfter = now + 5
+        } else if status > 0 {
+            // Coalesce notifications and read a fresh state after any pending local request.
+            // A queued signal can predate the reply on the separate request connection.
+            lock.withLock { refreshPending = true }
+        }
+    }
+
+    func takeRefresh() -> Bool {
+        lock.withLock {
+            defer { refreshPending = false }
+            return refreshPending
+        }
+    }
 
     func submit(_ request: DesktopRequest) {
         queue.async { [self] in
@@ -164,7 +206,10 @@ public final class GuiModel {
             if result.stage == "done" { refresh() }
         }
         // Qt owns the Linux main loop, so QML invokes this method on the UI thread.
-        guard let reply = worker.takeReply() else { return }
+        guard let reply = worker.takeReply() else {
+            if !busy, !refreshing, worker.takeRefresh() { refresh() }
+            return
+        }
         defer {
             if reply.method == "GetState" {
                 refreshing = false
@@ -196,7 +241,8 @@ public final class GuiModel {
             connectionError = false
         }
         if reply.method == "SetProfileOptions" || reply.method == "ApplyPreset" {
-            notice = "Profile settings saved."
+            let result = object["result"] as? [String: Any]
+            notice = result?["effect"] as? String == "applied" ? "Profile settings applied." : "Profile settings saved."
         } else if reply.method != "GetState" {
             notice = "Changes applied."
         }
