@@ -27,7 +27,7 @@ private struct DSPDebugState {
     mutating func open(kind: PluginKind) {
         guard let path = inzone_dsp_getenv(staticCString("INZONE_DSP_DEBUG_LOG")) else { return }
         journalEnabled = true
-        file = inzone_dsp_debug_open(path)
+        file = Self.openLog(path)
         write(staticCString("inzone-dsp event=instantiate plugin="), count: 36)
         writeUnsigned(UInt64(kind.rawValue))
         write(staticCString("\n"), count: 1)
@@ -74,10 +74,37 @@ private struct DSPDebugState {
         }
     }
 
+    private static func openLog(_ path: UnsafePointer<CChar>) -> Int32 {
+        let descriptor = inzone_dsp_open(path, Int32(INZONE_DSP_LOG_FLAGS), 0o600)
+        guard descriptor >= 0 else { return -1 }
+        var metadata = stat()
+        guard inzone_dsp_fstat(descriptor, &metadata) == 0,
+              metadata.st_mode & mode_t(INZONE_DSP_FILE_TYPE_MASK) == mode_t(INZONE_DSP_REGULAR_FILE),
+              metadata.st_uid == geteuid(), fchmod(descriptor, 0o600) == 0 else {
+            _ = inzone_dsp_close(descriptor)
+            return -1
+        }
+        return descriptor
+    }
+
+    private func writeAll(_ descriptor: Int32, _ message: UnsafePointer<CChar>, _ count: Int) {
+        var offset = 0
+        while offset < count {
+            let written = CLADSPA.write(descriptor, message + offset, count - offset)
+            if written > 0 {
+                offset += written
+            } else if written < 0, inzone_dsp_errno_location().pointee == INZONE_DSP_INTERRUPTED {
+                continue
+            } else {
+                return
+            }
+        }
+    }
+
     private func write(_ message: UnsafePointer<CChar>, count: Int) {
-        if file >= 0 { inzone_dsp_debug_write(file, message, count) }
+        if file >= 0 { writeAll(file, message, count) }
         if journalEnabled, file != STDERR_FILENO {
-            inzone_dsp_debug_write(STDERR_FILENO, message, count)
+            writeAll(STDERR_FILENO, message, count)
         }
     }
 }
@@ -494,7 +521,7 @@ private let descriptorStorage: DescriptorStorage = {
 #endif
 public func descriptorAt(_ index: CUnsignedLong) -> UnsafePointer<LADSPA_Descriptor>? {
     #if INZONE_AVX2_DISPATCH
-    if inzone_dsp_supports_avx2() { return inzone_dsp_avx2_descriptor(index) }
+    if x86_cpu_active(UInt32(x86_cpu_AVX2)) { return inzone_dsp_avx2_descriptor(index) }
     #endif
     guard index < 9 else { return nil }
     return UnsafePointer(descriptorStorage.descriptors + Int(index))
@@ -508,7 +535,7 @@ public func descriptorAt(_ index: CUnsignedLong) -> UnsafePointer<LADSPA_Descrip
 #endif
 public func finalizeDescriptors() {
     #if INZONE_AVX2_DISPATCH
-    if inzone_dsp_supports_avx2() {
+    if x86_cpu_active(UInt32(x86_cpu_AVX2)) {
         inzone_dsp_avx2_finalize()
         return
     }

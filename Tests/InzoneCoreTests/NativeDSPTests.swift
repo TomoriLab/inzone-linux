@@ -168,6 +168,24 @@ final class NativeDSPTests: XCTestCase {
         }
     }
 
+    func testDebugLogRejectsSymlinksWithoutModifyingTheirTargets() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("untouched")
+        let link = directory.appendingPathComponent("debug")
+        try Data("unchanged".utf8).write(to: file)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertEqual(setenv("INZONE_DSP_DEBUG_LOG", link.path, 1), 0)
+        defer { unsetenv("INZONE_DSP_DEBUG_LOG") }
+        let library = try NativeDSPTestLibrary()
+        let pointer = try XCTUnwrap(library.descriptor(4))
+        let descriptor = pointer.pointee
+        let handle = try XCTUnwrap(try XCTUnwrap(descriptor.instantiate)(pointer, 48_000))
+        try XCTUnwrap(descriptor.cleanup)(handle)
+        XCTAssertEqual(try Data(contentsOf: file), Data("unchanged".utf8))
+    }
+
     func testDebugLogReportsDSPInstanceAndRealtimeCountersAtCleanup() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -192,9 +210,10 @@ final class NativeDSPTests: XCTestCase {
         try XCTUnwrap(descriptor.cleanup)(handle)
 
         let contents = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: log.path)[.posixPermissions] as? Int, 0o600)
         XCTAssertTrue(contents.contains("event=instantiate plugin=4"))
         #if arch(x86_64)
-        let expectedAVX2 = inzone_dsp_supports_avx2() ? 1 : 0
+        let expectedAVX2 = x86_cpu_active(UInt32(x86_cpu_AVX2)) ? 1 : 0
         #else
         let expectedAVX2 = 0
         #endif
