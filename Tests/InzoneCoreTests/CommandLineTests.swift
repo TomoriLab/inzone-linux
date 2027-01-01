@@ -430,7 +430,13 @@ final class CommandLineTests: XCTestCase {
             let table = ["tables": Dictionary(uniqueKeysWithValues: bands.map { ($0, rows) })]
             let tableFile = fixture.paths.assetsDirectory.appendingPathComponent("sony-eq-tables.json")
             try Data(JSONSupport.encode(table).utf8).write(to: tableFile)
+            try fixture.command(["--set", "music", "playback_frames", "64"])
             try fixture.command(["--windows-import", "music", source.path, "1"])
+            XCTAssertNil(try fixture.settings()["music"]?["playback_frames"])
+            let explicit = #"[{"ProfileName":"Custom","EQPreset":"CUSTOM","EQGain_1kHz":3,"x-inzone-linux-playback-frames":64}]"#
+            try Data(explicit.utf8).write(to: source)
+            try fixture.command(["--windows-import", "music", source.path, "1"])
+            XCTAssertEqual(try fixture.settings()["music"]?["playback_frames"] as? Int, 64)
             XCTAssertEqual(try fixture.command(["--status"]).output, "balanced\n")
             let destination = fixture.directory.appendingPathComponent("exported.json")
             try fixture.command(["--windows-export", "music", destination.path])
@@ -525,6 +531,51 @@ final class CommandLineTests: XCTestCase {
                 XCTAssertEqual(result.error, expected, item.field)
                 assertTerminalSafeError(result.error)
             }
+        }
+    }
+
+    func testLegacyDesktopWaitsAndUsesHomeFallback() throws {
+        try withFixture { fixture in
+            let folder = fixture.paths.home.appendingPathComponent(".local/bin")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let homeGUI = folder.appendingPathComponent("inzone-gui")
+            let sibling = fixture.directory.appendingPathComponent("inzone-gui")
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: homeGUI)
+            XCTAssertEqual(Glibc.chmod(homeGUI.path, 0o755), 0)
+            try fixture.command(["--gui"])
+            try Data("#!/bin/sh\n/bin/sleep 0.1\n: > finished\nexit 7\n".utf8).write(to: sibling)
+            XCTAssertEqual(Glibc.chmod(sibling.path, 0o755), 0)
+            let result = try fixture.command(["--gui"], success: false)
+            XCTAssertEqual(result.status, 1)
+            XCTAssertTrue(result.error.contains("status 7"))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent("finished").path))
+        }
+    }
+
+    func testLegacyOutputLayoutAndActivationText() throws {
+        try withFixture { fixture in
+            XCTAssertEqual(try fixture.command(["--settings"]).output, "{\n\n}\n")
+            XCTAssertEqual(try fixture.command(["--auto-config"]).output, "[\n\n]\n")
+            let profiles = try fixture.command(["--profiles"]).output
+            let decoded = try JSONSupport.decode(Data(profiles.utf8))
+            XCTAssertEqual(profiles, try JSONSupport.encode(decoded) + "\n")
+            try fixture.command(["--auto-bind", "demo", "music", "3"])
+            let rules = try fixture.command(["--auto-config"]).output
+            XCTAssertEqual(rules, try JSONSupport.encode([["app": "demo", "profile": "music", "priority": 3]]) + "\n")
+            XCTAssertEqual(try fixture.command(["music"]).output, "Applied profile: music.\n")
+        }
+    }
+
+    func testLegacyRulesDoNotDependOnSystemdStatus() throws {
+        try withFixture { fixture in
+            try fixture.command(["--auto-bind", "game", "music"])
+            let manager = fixture.directory.appendingPathComponent("commands/systemctl")
+            try Data("#!/bin/sh\nexit 1\n".utf8).write(to: manager)
+            XCTAssertEqual(Glibc.chmod(manager.path, 0o755), 0)
+            let output = try fixture.command(["--auto-config"]).output
+            XCTAssertTrue(output.contains("music"))
+            try Data("{".utf8).write(to: fixture.paths.configDirectory.appendingPathComponent("auto-profiles.json"))
+            try fixture.command(["--auto-config"], success: false)
         }
     }
 

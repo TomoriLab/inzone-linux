@@ -44,6 +44,28 @@ private func errorName(_ code: Int32) -> CString {
     }
 }
 
+private func sendProperties(_ message: OpaquePointer, _ error: UnsafeMutablePointer<sd_bus_error>?) -> Int32 {
+    var name: CString?
+    guard sd_bus_message_has_signature(message, "s") > 0,
+          sd_bus_message_read_basic(message, CChar(SD_BUS_TYPE_STRING), &name) > 0, let name else {
+        return sd_bus_error_set(error, "org.freedesktop.DBus.Error.InvalidArgs", "Expected an interface name.")
+    }
+    guard strcmp(name, ControlBus.interface) == 0 else {
+        return sd_bus_error_set(error, "org.freedesktop.DBus.Error.UnknownInterface", "Unknown interface.")
+    }
+    // Control1 has methods and signals but no properties. Generic proxies
+    // still enumerate its properties when they connect.
+    var reply: OpaquePointer?
+    defer { _ = sd_bus_message_unref(reply) }
+    var status = sd_bus_message_new_method_return(message, &reply)
+    guard status >= 0 else { return status }
+    status = sd_bus_message_open_container(reply, CChar(SD_BUS_TYPE_ARRAY), "{sv}")
+    guard status >= 0 else { return status }
+    status = sd_bus_message_close_container(reply)
+    guard status >= 0 else { return status }
+    return sd_bus_send(nil, reply, nil)
+}
+
 private func handleRequest(
     _ message: OpaquePointer?, _ opaque: UnsafeMutableRawPointer?, _ error: UnsafeMutablePointer<sd_bus_error>?
 ) -> Int32 {
@@ -53,6 +75,9 @@ private func handleRequest(
         guard let xml = introspection() else { return -ENOMEM }
         defer { free(xml) }
         return sendReply(message, json: CString(xml))
+    }
+    if sd_bus_message_is_method_call(message, "org.freedesktop.DBus.Properties", "GetAll") > 0 {
+        return sendProperties(message, error)
     }
     guard sd_bus_message_is_method_call(message, ControlBus.interface, nil) > 0,
           let method = sd_bus_message_get_member(message), let signature = signature(for: method) else { return 0 }
@@ -90,7 +115,7 @@ private func handleRequest(
         free(reply.error)
         if reply.fd >= 0 { _ = close(reply.fd) }
     }
-    let code = context.handler(method, first, second, value, fd1, fd2, &reply, context.data)
+    let code = context.handler(cString(signature.operation), first, second, value, fd1, fd2, &reply, context.data)
     guard code == 0 else {
         return sd_bus_error_set(error, errorName(code), reply.error.map { CString($0) } ?? cString("The operation failed."))
     }

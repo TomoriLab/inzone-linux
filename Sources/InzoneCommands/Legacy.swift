@@ -89,8 +89,28 @@ private func translate(_ args: [String]) throws(CommandFailure) -> Request {
     return Request("ActivateProfile", args[0])
 }
 
+private extension JSONValue {
+    // Preserve Foundation's multiline layout, including empty containers.
+    // The service already sorts object keys. Keep windows-list compact.
+    func legacyJSON(depth: Int = 0) -> String {
+        let indent = String(repeating: "  ", count: depth)
+        let padding = indent + "  "
+        switch self {
+        case .object(let fields):
+            let members = fields.map { pair in
+                padding + quoted(pair.0) + " : " + pair.1.legacyJSON(depth: depth + 1)
+            }
+            return "{\n" + members.joined(separator: ",\n") + "\n" + indent + "}"
+        case .array(let values):
+            let members = values.map { padding + $0.legacyJSON(depth: depth + 1) }
+            return "[\n" + members.joined(separator: ",\n") + "\n" + indent + "]"
+        case .string, .literal: return encoded
+        }
+    }
+}
+
 private func legacyOutput(_ call: Request, response: String) throws(CommandFailure) {
-    guard let document = parseJSON(response) else { throw .badResponse }
+    let document = try call.responseDocument(response)
     let result = document["result"]
     let method = call.method
     let effect = matches(result?["effect"]?.string ?? "", "saved") ? "Saved" : "Applied"
@@ -100,75 +120,78 @@ private func legacyOutput(_ call: Request, response: String) throws(CommandFailu
         if let error = document["profile_error"]?.string, !error.isEmpty {
             throw CommandFailure(1, "profile_unavailable", error)
         }
-        writeLine(safeText(profile))
+        try writeOutput(safeText(profile))
     case .profiles:
         guard case .array(let profiles) = document["profiles"] else { throw .badResponse }
         let rows = profiles.map { item in
-            JSONValue.object(["id", "name", "template", "built_in"].compactMap { name in
+            JSONValue.object(["built_in", "id", "name", "template"].compactMap { name in
                 item[name].map { (name, $0) }
             })
         }
-        writeLine(JSONValue.array(rows).encoded)
+        try writeOutput(JSONValue.array(rows).legacyJSON())
     case .device:
         if let error = document["device_error"]?.string, !error.isEmpty {
             throw CommandFailure(1, "device_unavailable", error)
         }
         guard let device = document["device"] else { throw .badResponse }
-        writeLine(device.encoded)
+        if matches(document["device_stale"]?.encoded ?? "", "true") {
+            writeLine("Headset is busy. Showing the last confirmed status.", to: STDERR_FILENO)
+        }
+        try writeOutput(device.legacyJSON())
     case .rules:
-        if let error = document["automation_error"]?.string, !error.isEmpty {
+        // Legacy --auto-config lists rules even when the user manager is unavailable.
+        let failure = document["automation_rules_error"] ?? document["automation_error"]
+        if let error = failure?.string, !error.isEmpty {
             throw CommandFailure(1, "rules_unavailable", error)
         }
         guard let rules = document["automation"]?["rules"] else { throw .badResponse }
-        writeLine(rules.encoded)
+        try writeOutput(rules.legacyJSON())
     case .presets:
         guard let presets = document["presets"] else { throw .badResponse }
-        writeLine(presets.encoded)
+        try writeOutput(presets.legacyJSON())
     case .windows:
         guard case .array(let entries) = document else { throw .badResponse }
         for (offset, entry) in entries.enumerated() {
             guard case .object(let fields) = entry else { throw .badResponse }
             let item = JSONValue.object(fields.filter { !matches($0.0, "index") })
-            writeLine("\(offset + 1): " + item.encoded)
+            try writeOutput("\(offset + 1): " + item.encoded)
         }
-    case .settings, .cleanup: writeLine(document.encoded)
+    case .settings, .cleanup: try writeOutput(document.legacyJSON())
     case .host: throw .badResponse
     case .export:
-        if matches(method, "ExportWindowsCollection") { writeLine("Exported Windows sound profile collection.") }
-        else if matches(method, "ExportWindows") { writeLine("Exported Windows profile.") }
+        if matches(method, "ExportWindowsCollection") { try writeOutput("Exported Windows sound profile collection.") }
+        else if matches(method, "ExportWindows") { try writeOutput("Exported Windows profile.") }
     case .mutation:
         if matches(method, "CreateProfile") || matches(method, "CloneProfile") {
-            guard let id = result?["id"]?.string else {
-                throw CommandFailure(1, "missing_result", "Profile created. Check --profiles for its ID and update the service.")
-            }
-            writeLine(safeText(id))
+            guard let id = result?["id"]?.string else { throw CommandFailure.uncertain("Missing profile ID.") }
+            try writeOutput(safeText(id))
         } else if matches(method, "ActivateProfile") {
-            writeLine("Applied profile: " + safeText(call.first))
+            try writeOutput("Applied profile: " + safeText(call.first) + ".")
         } else if matches(method, "SetProfileOptions") {
-            writeLine(effect + " DSP settings for " + safeText(call.first) + ".")
+            try writeOutput(effect + " DSP settings for " + safeText(call.first) + ".")
         } else if matches(method, "ApplyPreset") {
-            writeLine(effect + " Sony preset " + safeText(call.second) + ".")
+            try writeOutput(effect + " Sony preset " + safeText(call.second) + ".")
         } else if matches(method, "ImportSettings") {
-            writeLine("Imported DSP settings.")
+            try writeOutput("Imported DSP settings.")
         } else if matches(method, "ImportWindows") {
-            writeLine("Imported Windows profile \(call.value).")
+            try writeOutput("Imported Windows profile \(call.value).")
         } else if matches(method, "ImportWindowsCollection") || matches(method, "ReplaceWindowsCollection") {
             guard let count = result?["imported"]?.encoded, let skipped = result?["skipped"]?.encoded else { throw .badResponse }
             let verb = matches(method, "ImportWindowsCollection") ? "Imported " : "Replaced the custom collection with "
-            writeLine(verb + count + " Windows sound profile(s).")
+            try writeOutput(verb + count + " Windows sound profile(s).")
             if !matches(skipped, "0") {
                 writeLine("Skipped " + skipped + " Windows sound profile(s) because the collection limit is 256.", to: STDERR_FILENO)
             }
         } else if matches(method, "SetDeviceField") {
-            writeLine("Updated headset setting and verified readback.")
+            try writeOutput("Updated headset setting and verified readback.")
         } else if case .array(let remaining) = result?["cleanup_pending"] {
             if matches(method, "ImportPersonalization") {
-                writeLine(safeText(homePath(".local/share/inzone-linux/personal") ?? "personal"))
+                try writeOutput(safeText(homePath(".local/share/inzone-linux/personal") ?? "personal"))
             } else if matches(method, "ResetPersonalization") {
                 let removed = matches(result?["removed"]?.encoded ?? "", "true")
-                writeLine(removed ? "Removed personalized filters." : "No personalized filters were installed.")
+                try writeOutput(removed ? "Removed personalized filters." : "No personalized filters were installed.")
             } else {
-                writeLine(remaining.isEmpty ? "Retired personal filter banks were cleaned." : "Personalization cleanup remains pending.")
+                try writeOutput(remaining.isEmpty ? "Retired personal filter banks were cleaned." : "Personalization cleanup remains pending.")
             }
             if !remaining.isEmpty {
                 writeLine("Personalization cleanup remains pending for \(remaining.count) retired bank(s). Retry with --personalize-cleanup.", to: STDERR_FILENO)
@@ -188,11 +211,11 @@ public func runLegacyCommand(_ argc: Int32, _ argv: Arguments, environment: Argu
         }
         let command = args.first ?? "--help"
         if args.count <= 1 && ["--help", "--list", "-h"].contains(where: { matches(command, $0) }) {
-            writeLine(legacyHelp)
+            try writeOutput(legacyHelp)
         } else if matches(command, "--tui") {
             throw CommandFailure.usage("The TUI has been removed. Use --gui for the desktop or --help for CLI commands.")
         } else if args.count == 1 && matches(command, "--gui") {
-            try launchGUI(environment: environment)
+            try launchGUI(environment: environment, waitForExit: true)
         } else if args.count == 1 && (matches(command, "--auto-watch") || matches(command, "--run-filter-chain")) {
             try forwardDaemon(matches(command, "--auto-watch") ? "auto-watch" : "run-filter-chain")
         } else {

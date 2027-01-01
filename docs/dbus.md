@@ -11,6 +11,17 @@ user session bus. The GUI uses this API through asynchronous calls.
 | Interface | `dev.zeroday0619.Control1` |
 | State schema version | `1` |
 
+Current clients send `SetProfileOptionsWithResult`, `ApplyPresetWithResult`
+and `CreateProfileWithResult` for edits and creation. They take the same
+arguments as the original methods below. The service retains the original
+names for older clients. If the current service lacks a result-bearing
+method, clients must request an upgrade without retrying the legacy method.
+That prevents an old service from activating an inactive profile or
+creating a profile without returning its identifier.
+
+`org.freedesktop.DBus.Properties.GetAll` returns an empty dictionary for
+`Control1`. The interface exposes its state through methods and signals.
+
 ## Read current state
 
 ```sh
@@ -115,6 +126,7 @@ previous state and display the diagnostic.
 | Key | Contents |
 | --- | --- |
 | `version` | Integer schema version |
+| `supports_inactive_edits` | When true, editing an inactive profile preserves routing and automation. Older services omit this flag and may switch profiles on edit. |
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `playback_frame_choices` | Allowed numeric frame sizes. Each profile reports `template_playback_frames`, `playback_frames_inherited` and the resolved `options.playback_frames`. These per-profile values replace the global `default_playback_frames`. |
@@ -122,8 +134,10 @@ previous state and display the diagnostic.
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
+| `supports_playback_volume` | Whether the service distinguishes the active playback output from hardware volume controls. |
 | `playback_sink` | Current default sink when it matches the active INZONE profile. Omitted when the route cannot be verified. |
 | `host_levels` | `playback_volume` tracks `playback_sink`. The hardware fields `game_volume`, `chat_volume`, `mic_volume` and `mic_mute` remain independent. |
+| `automation_rules_error`, `automation_status_error` | Separate diagnostics for loading rules and querying the systemd unit. The combined `automation_error` remains available to older clients. |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |
 | `profile_error`, `device_error`, `audio_error`, `automation_error` | Empty string on success; otherwise the diagnostic for that subsystem. `audio_error` starts with the unmet requirement when PipeWire is older than 1.4 or WirePlumber older than 0.5 |
 
