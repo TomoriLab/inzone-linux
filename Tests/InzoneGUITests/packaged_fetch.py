@@ -74,4 +74,4 @@ with tempfile.TemporaryDirectory(prefix="inzone-packaged-fetch-") as temporary:
     marker.parent.mkdir(parents=True)
     marker.touch()
     assert "INZONE setup already exists" in run("setup", "--auto", status=3)
-    assert "packaged inzone-profile executable is missing" in run("setup", "--auto", "--force", status=1)
+    assert "Package setup resources are missing: configs" in run("setup", "--auto", "--force", status=1)

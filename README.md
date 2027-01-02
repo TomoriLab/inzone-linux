@@ -68,14 +68,17 @@ The default download is Sony INZONE Hub **1.0.21.0**. If you already have the
 Debian / Ubuntu:
 ```sh
 sudo apt update
-sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk
+sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk libsystemd-dev
 ```
 
 ### 2. Build and Install
 **Run as a regular user (not root)**:
 ```sh
-# Fetch dependencies, build, and install the complete stack
+# Install audio, CLI, setup tools and the D-Bus service without Qt
 make
+
+# Optional desktop, after installing the Qt build requirements below
+make gui-install
 ```
 
 > **Privilege Note**: Do not run `sudo make`. User-space files (`~/.local/bin`, `~/.config`) are installed under regular user permissions. `sudo` is requested only at the final step for installing udev rules (`/etc/udev/rules.d`) and system LADSPA plugins (`/usr/lib/ladspa`).
@@ -85,7 +88,10 @@ control during authentication and restores the terminal on completion, failure,
 interruption, or timeout. `sudo` reads the password directly without echoing it.
 
 An upgrade from the former PipeWire daemon DSP configuration restarts desktop
-audio once to unload the old filter modules. Later profile changes restart
+audio once to unload the old filter modules. A failed audio restart remains
+pending for the next installation. The control service restarts after this
+migration. See [updating an existing installation](docs/gui.md#updating-an-existing-installation)
+when switching between source and Debian packages. Later profile changes restart
 WirePlumber and the dedicated INZONE filter service while keeping PipeWire and
 pipewire-pulse running. Playback streams on INZONE outputs move to a temporary
 null sink during the switch, then return to the selected output. This preserves

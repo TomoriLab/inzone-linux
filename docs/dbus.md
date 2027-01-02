@@ -18,7 +18,8 @@ busctl --user call dev.zeroday0619 \
   /dev/zeroday0619 dev.zeroday0619.Control1 GetState
 ```
 
-The installed D-Bus activation file starts the systemd user unit
+The Qt-free `make install` target installs the service, D-Bus activation file and
+user unit. The activation file starts the systemd user unit
 `inzone-control.service` on the first request. No system bus policy or root
 service is required. D-Bus introspection is available at the object path.
 

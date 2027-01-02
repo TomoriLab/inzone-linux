@@ -8,7 +8,7 @@ StartLimitBurst=120
 
 [Service]
 Type=simple
-ExecStart="%h/.local/bin/inzone-profile" --run-filter-chain
+ExecStart="%h/.local/bin/inzone-tools" run-filter-chain
 Restart=on-failure
 RestartSec=2
 

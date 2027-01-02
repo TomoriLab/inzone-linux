@@ -15,13 +15,14 @@ public struct InstallOptions: Sendable {
     public let payload: URL?
     public let assetsDirectory: URL
     public let expectedPluginSHA256: String
+    public let companionBinaries: [String: URL]
     public let installExecutable: Bool
     public let requireFreshSetup: Bool
 
     public init(
         repository: URL, home: URL, binary: URL, payload: URL? = nil,
         expectedPluginSHA256: String, installExecutable: Bool = true, requireFreshSetup: Bool = false,
-        assetsDirectory: URL? = nil
+        assetsDirectory: URL? = nil, companionBinaries: [String: URL] = [:]
     ) {
         self.repository = repository
         self.home = home
@@ -30,6 +31,7 @@ public struct InstallOptions: Sendable {
         self.assetsDirectory = assetsDirectory ?? repository.appendingPathComponent("assets", isDirectory: true)
         self.expectedPluginSHA256 = expectedPluginSHA256
         self.installExecutable = installExecutable
+        self.companionBinaries = companionBinaries
         self.requireFreshSetup = requireFreshSetup
     }
 }
@@ -97,6 +99,7 @@ public struct Installer {
         }
         let binaryFile = try readDataAndSafeRegularFilePermissions(from: binary)
         try validateInstallExecutable(binaryFile.data, name: binary.lastPathComponent)
+        let companions = try options.installExecutable ? companionExecutables(beside: options.binary) : [:]
         let repository = options.repository.standardizedFileURL.resolvingSymlinksInPath()
         let pluginPath = repository.appendingPathComponent("native/inzone_dsp.so")
         // Debian links its setup resource to the architecture-specific copy of the plugin.
@@ -132,7 +135,8 @@ public struct Installer {
             throw InzoneError.message("The balanced profile must contain a JSON object.")
         }
         // Package upgrades retain the unversioned system plugin path across binary replacements.
-        let pluginName = options.installExecutable ? "inzone_dsp_" + String(digest.prefix(16)) : "inzone_dsp"
+        let localSetup = repository == home.appendingPathComponent(".local/share/inzone-linux/setup").resolvingSymlinksInPath()
+        let pluginName = options.installExecutable || localSetup ? "inzone_dsp_" + String(digest.prefix(16)) : "inzone_dsp"
 
         // Decode and validate the complete asset bank before replacing installed files.
         let preparedAssets = manager.temporaryDirectory.appendingPathComponent("inzone-install-assets-\(UUID().uuidString)")
@@ -176,7 +180,16 @@ public struct Installer {
             ".config/systemd/user/default.target.wants/inzone-filter-chain.service",
             ".config/pipewire/pipewire.conf.d/51-inzone-h9-ii-dsp.conf",
         ]
-        if !options.installExecutable { backupPaths.removeAll { $0 == ".local/bin/inzone-profile" } }
+        let activation = try controlServiceFiles(home: home, repository: repository, localSetup: localSetup)
+        let retired = try obsoleteControlFiles(home: home, activation: activation)
+        let basePaths = companions.keys.sorted().map { ".local/bin/" + $0 } + activation.keys.sorted()
+            + [".local/share/inzone-linux/setup"]
+        if options.installExecutable {
+            backupPaths += basePaths
+        } else {
+            backupPaths.removeAll { $0 == ".local/bin/inzone-profile" }
+            backupPaths += retired
+        }
         for path in backupPaths {
             if path == ".config/inzone-h9-ii", !dataExistedBeforeLock { continue }
             let source = home.appendingPathComponent(path)
@@ -195,10 +208,16 @@ public struct Installer {
             data.appendingPathComponent("surround.conf"),
             wireplumber.appendingPathComponent("52-inzone-game-chat.conf"), paths.activeProfile,
             paths.filterChainConfiguration, paths.activeDSPProfile, paths.legacyDSPProfile,
+            InstalledServices.migrationMarker(paths),
             data.appendingPathComponent("README.md"), data.appendingPathComponent("docs"),
             executable, unit, filterUnit, filterEnableLink,
         ]
-        if !options.installExecutable { rollbackTargets.removeAll { $0 == executable } }
+        if options.installExecutable {
+            rollbackTargets += basePaths.map { home.appendingPathComponent($0) }
+        } else {
+            rollbackTargets.removeAll { $0 == executable }
+            rollbackTargets += retired.map { home.appendingPathComponent($0) }
+        }
         let rollbackSnapshots = try snapshotInstallationTargets(rollbackTargets, into: rollbackRoot)
         let stagedAssets = paths.shareDirectory.appendingPathComponent(".assets-stage-\(UUID().uuidString)")
         var removeStagedAssets = true
@@ -242,10 +261,24 @@ public struct Installer {
             // Install the validated snapshot so the source cannot change between validation and publication.
             if options.installExecutable {
                 try write(binaryFile.data, to: executable, permissions: 0o755)
+                for (name, content) in companions {
+                    try write(content, to: executable.deletingLastPathComponent().appendingPathComponent(name), permissions: 0o755)
+                }
+                for (relative, content) in activation {
+                    try write(content, to: home.appendingPathComponent(relative))
+                }
+                try installSetupResources(home: home, repository: repository, configs: configFiles, plugin: nativeData)
+            } else {
+                for relative in retired {
+                    let file = home.appendingPathComponent(relative)
+                    guard try Data(contentsOf: file) == activation[relative], Glibc.unlink(file.path) == 0 else {
+                        throw InzoneError.message("Cannot retire the previous activation file \(relative).")
+                    }
+                }
             }
-            for (destination, command) in [(unit, "--auto-watch"), (filterUnit, "--run-filter-chain")] {
+            for (destination, command) in [(unit, "auto-watch"), (filterUnit, "run-filter-chain")] {
                 let source = repository.appendingPathComponent("configs/systemd/\(destination.lastPathComponent)")
-                if options.installExecutable {
+                if options.installExecutable || localSetup {
                     try copy(source, to: destination)
                 } else {
                     let template = try String(contentsOf: source, encoding: .utf8)
@@ -255,6 +288,11 @@ public struct Installer {
             }
             try enableFilterService(filterEnableLink, unit: filterUnit)
             if manager.fileExists(atPath: paths.legacyDSPProfile.path) {
+                let legacy = try String(contentsOf: paths.legacyDSPProfile, encoding: .utf8)
+                if legacy.contains("libpipewire-module-filter-chain") {
+                    // Keep the retry signal even if the system phase or a later restart fails.
+                    try write(Data("pending\n".utf8), to: InstalledServices.migrationMarker(paths), permissions: 0o600)
+                }
                 // The legacy daemon fragment must not load a second copy of the managed filter nodes.
                 try write(Data("{}\n".utf8), to: paths.legacyDSPProfile, permissions: 0o644)
             }
@@ -290,6 +328,84 @@ public struct Installer {
         }
     }
 
+    private func companionExecutables(beside binary: URL) throws -> [String: Data] {
+        var files: [String: Data] = [:]
+        for name in ["inzone-tools", "inzone-service"] {
+            let source = options.companionBinaries[name] ?? binary.deletingLastPathComponent().appendingPathComponent(name)
+            guard isFile(source), manager.isExecutableFile(atPath: source.path) else {
+                throw InzoneError.message("Missing executable \(name) at \(source.path). Run make swift-build.")
+            }
+            let file = try readDataAndSafeRegularFilePermissions(from: source)
+            try validateInstallExecutable(file.data, name: source.resolvingSymlinksInPath().lastPathComponent)
+            files[name] = file.data
+        }
+        return files
+    }
+
+    private func controlServiceFiles(home: URL, repository: URL, localSetup: Bool) throws -> [String: Data] {
+        if localSetup && !options.installExecutable { return [:] }
+        let service = home.appendingPathComponent(".local/bin/inzone-service")
+        let unit = try String(contentsOf: repository.appendingPathComponent(
+            "configs/systemd/inzone-control.service.in"
+        ), encoding: .utf8)
+        // Let the user manager resolve the home directory without parsing its bytes as unit syntax.
+        let systemd = unit.replacingOccurrences(of: "@INZONE_SERVICE_EXECUTABLE@", with: #":"%h/.local/bin/inzone-service""#)
+        let activation = try String(contentsOf: repository.appendingPathComponent(
+            "configs/dbus/dev.zeroday0619.service.in"
+        ), encoding: .utf8)
+        let dbus = activation.replacingOccurrences(
+            of: "@INZONE_SERVICE_EXECUTABLE@", with: Self.activationCommand(service)
+        )
+        return [
+            ".local/share/systemd/user/inzone-control.service": Data(systemd.utf8),
+            ".local/share/dbus-1/services/dev.zeroday0619.service": Data(dbus.utf8),
+        ]
+    }
+
+    private func obsoleteControlFiles(home: URL, activation: [String: Data]) throws -> [String] {
+        guard !options.installExecutable, !activation.isEmpty else { return [] }
+        var retired: [String] = []
+        // A home override would keep launching the old service after switching
+        // to the package. Only retire exact regular files generated by setup.
+        for relative in activation.keys.sorted() + [".config/systemd/user/inzone-control.service"] {
+            let file = home.appendingPathComponent(relative)
+            var entry = stat()
+            if Glibc.lstat(file.path, &entry) != 0 {
+                if errno == ENOENT { continue }
+                throw InzoneError.message("Cannot inspect \(relative).")
+            }
+            guard entry.st_mode & S_IFMT == S_IFREG, entry.st_uid == Glibc.geteuid(),
+                  file.resolvingSymlinksInPath() == file, let expected = activation[relative],
+                  entry.st_size == expected.count, try Data(contentsOf: file) == expected else {
+                throw InzoneError.message(
+                    "A custom \(relative) overrides the packaged service. Review and move it before running setup."
+                )
+            }
+            retired.append(relative)
+        }
+        return retired
+    }
+
+    private func installSetupResources(home: URL, repository: URL, configs: [String], plugin: Data) throws {
+        let share = home.appendingPathComponent(".local/share")
+        // The optional desktop invokes the same installed setup tool as a package installation.
+        let setup = share.appendingPathComponent("inzone-linux/setup")
+        for path in configs.map({ "configs/" + $0 }) + ["configs/control-api-version", "README.md", "evidence/installer.json"] {
+            try copy(repository.appendingPathComponent(path), to: setup.appendingPathComponent(path))
+        }
+        try mergeDirectory(repository.appendingPathComponent("docs"), into: setup.appendingPathComponent("docs"))
+        try write(plugin, to: setup.appendingPathComponent("native/inzone_dsp.so"), permissions: 0o755)
+    }
+
+    static func activationCommand(_ executable: URL) -> String {
+        // D-Bus unescapes the service file before splitting Exec into arguments.
+        let argument = "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return argument.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
+    }
+
     static func packagedServiceUnit(_ template: String, executable: URL, command: String) throws -> String {
         let path = executable.path
         guard path.hasPrefix("/"), !path.contains("\n"), !path.contains("\r"), !path.contains("\0") else {
@@ -304,7 +420,7 @@ public struct Installer {
             throw InzoneError.message("The user service must contain exactly one ExecStart command.")
         }
         // The colon prefix preserves literal dollar signs in installation paths.
-        lines[index] = "ExecStart=:\"\(escaped)\" \(command)"
+        lines[index] = "ExecStart=:\"\(escaped)\"" + (command.isEmpty ? "" : " \(command)")
         return lines.joined(separator: "\n")
     }
 

@@ -9,6 +9,8 @@ struct InzoneToolsCommand {
     static let help = """
     Usage: inzone-tools COMMAND [OPTIONS]
 
+    run-filter-chain    Launch the dedicated PipeWire filter chain
+    auto-watch          Watch process associations and switch profiles
     fetch               Download, verify, extract, and decode the pinned Sony assets
       --installer FILE --offline --download-only --ilspycmd FILE
       The installed command checks the setup cache and the desktop Downloads folder, then downloads from Sony.
@@ -37,8 +39,10 @@ struct InzoneToolsCommand {
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
       --home DIRECTORY --binary FILE --payload DIRECTORY
+      --tools-binary FILE --service-binary FILE
     install             Install application files and configuration for the current user
       --home DIRECTORY --binary FILE --payload DIRECTORY --expected-plugin-sha256 SHA256
+      --tools-binary FILE --service-binary FILE
     install-system      Install the udev rule and system LADSPA plugin
       --staging-root DIRECTORY | --plugin-procfd PROC_FD --udev-rule-procfd PROC_FD
       --expected-plugin-sha256 SHA256 --expected-udev-rule-sha256 SHA256
@@ -85,6 +89,12 @@ struct InzoneToolsCommand {
         let destination = options.url("output") ?? repository.appendingPathComponent("assets")
 
         switch command {
+        case "run-filter-chain":
+            try options.validate(values: [])
+            try FilterChainLauncher.run(paths: paths)
+        case "auto-watch":
+            try options.validate(values: [])
+            try AutomationStore(paths: paths).watch(controller: ProfileController(paths: paths))
         case "fetch":
             try options.validate(values: ["repository", "installer", "ilspycmd"], switches: ["offline", "download-only"])
             let checkout = FileManager.default.fileExists(atPath: repository.appendingPathComponent("Package.swift").path)
@@ -144,34 +154,36 @@ struct InzoneToolsCommand {
             try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["auto", "download", "force"])
             try await PackagedSetup(options: PackagedSetupOptions(
                 resources: options.url("resources") ?? packageResources,
-                binary: executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"),
+                binary: executable,
                 home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download"),
                 installer: options.url("installer"), force: options.switches.contains("force"), automatic: options.switches.contains("auto")
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
+            print("After switching installations, run systemctl --user daemon-reload and systemctl --user try-restart inzone-control.service.")
+            if FileManager.default.fileExists(atPath: InstalledServices.migrationMarker(paths).path) {
+                print("Log out and back in to unload the legacy PipeWire filters.")
+            }
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
             if let problem = AudioStackRequirements.problem(runner: SystemCommandRunner()) {
                 print("Warning: " + problem)
             }
         case "install-all":
-            try options.validate(values: ["repository", "home", "binary", "payload"])
-            let legacyDSPWasActive = try hasLegacyDaemonDSP(paths: paths)
+            try options.validate(values: ["repository", "home", "binary", "payload", "tools-binary", "service-binary"])
             let output = try InstallCoordinator(options: InstallCoordinatorOptions(
                 repository: repository,
                 home: paths.home,
                 binary: options.url("binary") ?? repository.appendingPathComponent(".build/release/inzone-profile"),
-                payload: options.url("payload")
+                payload: options.url("payload"), companionBinaries: options.companionBinaries
             )).run()
             if shouldRefreshInstalledAudioServices(paths: paths) {
-                try refreshInstalledAudioServices(migrateLegacyDSP: legacyDSPWasActive)
+                try InstalledServices.refresh(paths: paths)
             }
             let escapedHome = TerminalOutput.escaped(paths.home.path, preservingNewlines: false)
             print("Installed inzone-profile for \(escapedHome).")
             print("In the desktop user session, reconnect the USB dongle and run: inzone-profile surround")
             print(output, terminator: "")
         case "install":
-            try options.validate(values: ["repository", "home", "binary", "payload", "expected-plugin-sha256"])
-            let legacyDSPWasActive = try hasLegacyDaemonDSP(paths: paths)
+            try options.validate(values: ["repository", "home", "binary", "payload", "expected-plugin-sha256", "tools-binary", "service-binary"])
             guard let expectedPluginSHA256 = options.values["expected-plugin-sha256"] else {
                 throw InzoneError.message("install requires --expected-plugin-sha256 from plugin-digest.")
             }
@@ -181,10 +193,11 @@ struct InzoneToolsCommand {
             try Installer(options: InstallOptions(
                 repository: repository, home: paths.home,
                 binary: options.url("binary") ?? repository.appendingPathComponent(".build/release/inzone-profile"),
-                payload: options.url("payload"), expectedPluginSHA256: expectedPluginSHA256
+                payload: options.url("payload"), expectedPluginSHA256: expectedPluginSHA256,
+                companionBinaries: options.companionBinaries
             )).run()
             if shouldRefreshInstalledAudioServices(paths: paths) {
-                try refreshInstalledAudioServices(migrateLegacyDSP: legacyDSPWasActive)
+                try InstalledServices.refresh(paths: paths)
             }
             let escapedHome = TerminalOutput.escaped(paths.home.path, preservingNewlines: false)
             print("Installed inzone-profile for \(escapedHome).")
@@ -265,12 +278,6 @@ struct InzoneToolsCommand {
         }
     }
 
-    private static func hasLegacyDaemonDSP(paths: InzonePaths) throws -> Bool {
-        guard FileManager.default.fileExists(atPath: paths.legacyDSPProfile.path) else { return false }
-        let configuration = try String(contentsOf: paths.legacyDSPProfile, encoding: .utf8)
-        return configuration.contains("libpipewire-module-filter-chain")
-    }
-
     private static func shouldRefreshInstalledAudioServices(paths: InzonePaths) -> Bool {
         guard ProcessInfo.processInfo.environment["XDG_RUNTIME_DIR"] != nil,
               let account = Glibc.getpwuid(Glibc.geteuid()) else { return false }
@@ -278,27 +285,16 @@ struct InzoneToolsCommand {
         return paths.home.resolvingSymlinksInPath() == accountHome.resolvingSymlinksInPath()
     }
 
-    private static func refreshInstalledAudioServices(migrateLegacyDSP: Bool) throws {
-        let runner = SystemCommandRunner()
-        do {
-            _ = try runner.run(["systemctl", "--user", "daemon-reload"], input: nil, timeout: 30)
-            if migrateLegacyDSP {
-                // Existing daemon-owned filter modules remain loaded until the main PipeWire process restarts.
-                _ = try runner.run([
-                    "systemctl", "--user", "restart", "pipewire.service", "wireplumber.service",
-                    "pipewire-pulse.service",
-                ], input: nil, timeout: 30)
-            }
-        } catch {
-            throw InzoneError.message(
-                "User installation completed, but audio service activation failed: \(error.localizedDescription)"
-            )
-        }
-    }
 }
 
 struct ToolArguments {
     var values: [String: String] = [:]
+    var companionBinaries: [String: URL] {
+        var paths: [String: URL] = [:]
+        paths["inzone-tools"] = url("tools-binary")
+        paths["inzone-service"] = url("service-binary")
+        return paths
+    }
     var switches: Set<String> = []
     var positional: [String] = []
 

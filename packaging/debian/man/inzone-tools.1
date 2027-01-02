@@ -24,12 +24,23 @@ for the complete command reference.
 The Debian package supplies application executables, the DSP plugin, desktop
 integration, and configuration templates. Sony DSP assets are prepared
 separately for each desktop user.
+.SH USER SERVICES
+.TP
+.B run-filter-chain
+Run the dedicated PipeWire filter chain for the active profile.
+.TP
+.B auto-watch
+Watch application rules and switch profiles under the shared profile lock.
 .SH PACKAGE SETUP
 .B setup
 initializes user configuration through the existing transactional installer.
 It preserves saved profile state and does not replace a locally installed
 .B inzone-profile
 executable. The automatic profile service uses the packaged executable.
+Setup backs up generated user activation files that would override the
+packaged control service. It stops if it finds a customized override.
+Reload the user service manager and restart the running control service
+after switching installations.
 .PP
 Setup must run as the desktop user without
 .BR sudo .

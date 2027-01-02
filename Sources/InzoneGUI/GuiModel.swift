@@ -33,22 +33,30 @@ private final class DesktopWorker: @unchecked Sendable {
             }
             var response: UnsafeMutablePointer<CChar>?
             var errorMessage: UnsafeMutablePointer<CChar>?
-            let status = inzone_dbus_call(
+            var errorName: UnsafeMutablePointer<CChar>?
+            let status = inzone_dbus_call_named(
                 request.method, request.first, request.second, request.value,
-                &response, &errorMessage
+                &response, &errorName, &errorMessage
             )
             defer {
                 if let response { inzone_dbus_free(response) }
+                if let errorName { inzone_dbus_free(errorName) }
                 if let errorMessage { inzone_dbus_free(errorMessage) }
             }
             let result: DesktopReply
             if status >= 0, let response {
                 result = DesktopReply(method: request.method, state: String(cString: response), error: nil)
             } else {
-                result = DesktopReply(
-                    method: request.method, state: nil,
-                    error: errorMessage.map { String(cString: $0) } ?? "The INZONE service did not return a response."
-                )
+                let diagnostic: String
+                switch errorName.map({ String(cString: $0) }) {
+                case "org.freedesktop.DBus.Error.ServiceUnknown":
+                    diagnostic = "The INZONE service is not registered. Run make install from the source tree or reinstall the inzone-linux package."
+                case "org.freedesktop.DBus.Error.UnknownMethod":
+                    diagnostic = "The running service needs an update. Run systemctl --user try-restart inzone-control.service after upgrading."
+                default:
+                    diagnostic = errorMessage.map { String(cString: $0) } ?? "The INZONE service did not return a response."
+                }
+                result = DesktopReply(method: request.method, state: nil, error: diagnostic)
             }
             lock.lock()
             replies.append(result)

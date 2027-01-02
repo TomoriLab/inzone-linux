@@ -20,6 +20,9 @@ typedef int32_t (*inzone_dbus_handler)(const char *method, const char *first,
 /* Separate connections allow concurrent GUI workers without sharing bus state. */
 int inzone_dbus_call(const char *method, const char *first, const char *second,
                     int32_t value, char **response, char **error_message);
+/* Returns the D-Bus error name separately when the bus supplies one. */
+int inzone_dbus_call_named(const char *method, const char *first, const char *second,
+                          int32_t value, char **response, char **error_name, char **error_message);
 int inzone_dbus_serve(inzone_dbus_handler handler, void *context, char **error_message);
 void inzone_dbus_free(char *value);
 

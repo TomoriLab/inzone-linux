@@ -52,6 +52,9 @@ REQUIRED_FILES = (
     "usr/share/inzone-linux/setup/README.md",
     "usr/share/inzone-linux/setup/configs/balanced.conf",
     "usr/share/inzone-linux/setup/configs/filter-chain.conf",
+    "usr/share/inzone-linux/setup/configs/control-api-version",
+    "usr/share/inzone-linux/setup/configs/dbus/dev.zeroday0619.service.in",
+    "usr/share/inzone-linux/setup/configs/systemd/inzone-control.service.in",
     "usr/share/inzone-linux/setup/configs/systemd/inzone-profile-auto.service",
     "usr/share/inzone-linux/setup/configs/systemd/inzone-filter-chain.service",
     "usr/share/inzone-linux/setup/evidence/installer.json",
@@ -162,10 +165,10 @@ def check_files(root: Path) -> None:
     require(control.get("Type") == "dbus" and control.get("BusName") == "dev.zeroday0619", "Unexpected control service identity")
     require(control.get("ExecStart") == "/usr/bin/inzone-service", "Control service uses an unexpected executable")
     automatic = field_lines(root / "usr/lib/systemd/user/inzone-profile-auto.service")
-    require(automatic.get("ExecStart") in {'"/usr/bin/inzone-profile" --auto-watch', "/usr/bin/inzone-profile --auto-watch"},
-            "Automatic profile service does not use the packaged CLI")
+    require(automatic.get("ExecStart") in {'"/usr/bin/inzone-tools" auto-watch', "/usr/bin/inzone-tools auto-watch"},
+            "Automatic profile service does not use the packaged watcher")
     filter_unit = field_lines(root / "usr/lib/systemd/user/inzone-filter-chain.service")
-    require(filter_unit.get("ExecStart") == '"/usr/bin/inzone-profile" --run-filter-chain',
+    require(filter_unit.get("ExecStart") == '"/usr/bin/inzone-tools" run-filter-chain',
             "INZONE filter service does not use the packaged launcher")
     require("CPUAffinity" not in filter_unit, "The filter launcher must not restrict the whole process")
     desktop = field_lines(root / "usr/share/applications/dev.zeroday0619.desktop")

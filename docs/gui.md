@@ -45,6 +45,7 @@ in `qml6-module-qttest`. To omit tests, pass
 `gui-test`.
 
 ```sh
+make install SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-build SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-test SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-install SWIFT=/path/to/swift/toolchain/usr/bin/swift
@@ -62,9 +63,9 @@ bridge to the separate signal and slot indices in Qt’s private meta-object bui
 | `GUI_CMAKE_FLAGS` | Additional CMake options, such as a Qt installation prefix |
 | `INSTALL_HOME` | Current desktop user's home; installation prefix is `INSTALL_HOME/.local` |
 
-The GUI installation provides the setup utility, the profile command and the DSP
-plugin used by setup. Install the system audio stack and USB access rules as
-described in the repository README. Source-built GUI executables dynamically link
+The Qt-free base install supplies the service, CLI, tools and setup resources.
+Run `make gui-install` to add the desktop executable, QML, menu entry and icon.
+Source-built GUI executables dynamically link
 Qt and the selected Swift toolchain's runtime; keep those libraries installed.
 The service statically links the Swift runtime and dynamically links the system
 sd-bus library.
@@ -80,6 +81,24 @@ sd-bus library.
 | `share/icons/hicolor/scalable/apps/dev.zeroday0619.svg` | Application icon |
 | `share/dbus-1/services/dev.zeroday0619.service` | D-Bus activation |
 | `share/systemd/user/inzone-control.service` | User service lifecycle |
+
+### Updating an existing installation
+
+Run `make install` before `make gui-install` after a source update.
+The desktop target checks the installed executables, both activation
+files and the interface version in `configs/control-api-version`.
+Update this version when the desktop requires a newer base installation.
+Use `SWIFT_BINARY`, `SWIFT_TOOLS_BINARY` and `SWIFT_SERVICE_BINARY` for
+executables in different build directories.
+
+When changing from a source installation to Debian, run the packaged
+`/usr/bin/inzone-tools setup`. Setup backs up matching user activation files
+before retiring them. If it reports a custom override, review and move that
+file yourself before retrying. A local source setup keeps its own activation.
+Run `systemctl --user daemon-reload` followed by
+`systemctl --user try-restart inzone-control.service` so the current
+session uses the updated service. Restart the app-profile watcher if it
+is running an older executable.
 
 ## Initialize from an INZONE Hub installer
 
@@ -201,6 +220,10 @@ holds the lock, the desktop can display the last connected status for up to
 15 seconds. A confirmed disconnect clears that status immediately. Device and
 audio errors are separate from saved profile data, so profiles remain available
 when the headset is absent.
+
+When the service name is unavailable, run `make install` in the source tree or
+reinstall the package. The desktop relies on session D-Bus activation and does
+not require enabling the control unit at login.
 
 ## Validate the build
 
