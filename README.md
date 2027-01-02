@@ -101,7 +101,7 @@ the connections used by PulseAudio-compatible applications.
 Unplug and replug the USB dongle to apply the new udev permissions, then activate the surround sound profile:
 
 ```sh
-inzone-profile surround
+inzonectl profile activate surround
 ```
 
 The Sony spatial audio stack is now active.
@@ -180,7 +180,7 @@ The user-prefix `gui-install` build dynamically links the selected Qt and Swift
 runtimes; keep those libraries installed. Debian packages include their Swift
 runtime privately. The D-Bus service links the Swift runtime statically.
 
-Launch the desktop with `inzone-gui` or `inzone-profile --gui`. The session bus
+Launch the desktop with `inzone-gui` or `inzonectl gui`. The session bus
 activates `inzone-service` on demand. GUI operation uses the desktop user account
 and requires no system-bus service.
 
@@ -208,28 +208,26 @@ inzonectl --json device status
 See the [command reference](docs/inzonectl.md) for file transfers, automation
 and the JSON error contract.
 
-
-Run `inzone-profile` without arguments for help. The terminal interface has
-been removed. Use `inzone-profile --gui` to open the desktop interface.
-
-The command-line interface enables scripting, desktop shortcuts, and window manager integration (i3, sway, Hyprland).
+`inzone-profile` is deprecated. It translates old flags to the shared client
+and writes the deprecation notice to stderr. Use `inzonectl gui` for the
+desktop interface. The terminal interface has been removed.
 
 ### 1. Profile Management
 ```sh
 # Switch profile immediately
-inzone-profile surround      # 7.1ch surround mode
-inzone-profile fps           # Footstep-boosted FPS mode
-inzone-profile music         # Music listening mode
+inzonectl profile activate surround      # 7.1ch surround mode
+inzonectl profile activate fps           # Footstep-boosted FPS mode
+inzonectl profile activate music         # Music listening mode
 
 # Check current status and list built-in and custom profiles
-inzone-profile --status
-inzone-profile --profiles
+inzonectl status
+inzonectl profile list
 
 # Create from a built-in or custom base, then manage by stable UUID
-inzone-profile --profile-create "Tournament" fps
-inzone-profile --profile-clone PROFILE_UUID "Tournament copy"
-inzone-profile --profile-rename PROFILE_UUID "Tournament final"
-inzone-profile --profile-delete PROFILE_UUID
+inzonectl profile create "Tournament" fps
+inzonectl profile clone PROFILE_UUID "Tournament copy"
+inzonectl profile rename PROFILE_UUID "Tournament final"
+inzonectl profile delete PROFILE_UUID
 ```
 
 Custom profiles inherit one of the five routing templates (`fps`, `music`,
@@ -240,36 +238,36 @@ collection limit that accounts for retained Windows objects. A profile cannot be
 deleted while it is active or referenced by an automation rule or pending
 restoration state.
 
-### 2. Hardware Device Control (`--device-set`, `--device-status`)
+### 2. Hardware Device Control (`device set`, `device status`)
 ```sh
 # Query live headset status (battery, firmware, ANC state in JSON)
-inzone-profile --device-status
+inzonectl device status
 
 # Change noise control mode (0: Off, 1: Noise Canceling, 2: Ambient Sound)
-inzone-profile --device-set anc 1
+inzonectl device set anc 1
 
 # Set sidetone (mic monitoring) level (0 to 10)
-inzone-profile --device-set sidetone 4
+inzonectl device set sidetone 4
 
 # Enter Ambient mode, then adjust its sound level (1 to 20)
-inzone-profile --device-set anc 2
-inzone-profile --device-set ambient_level 12
+inzonectl device set anc 2
+inzonectl device set ambient_level 12
 
 # Adjust Game / Chat hardware balance (0 to 100 in steps of 10, 50 is center)
-inzone-profile --device-set game_chat 50
+inzonectl device set game_chat 50
 ```
 
 > **Supported hardware fields**: `headphone_volume`, `anc`, `ambient_level`, `voice_focus`, `game_chat`, `sidetone`, `toggle_off`, `toggle_nc`, `toggle_ambient`, `nc_startup`, `bt_startup`, `auto_power`, `language`, `guidance`
 
 The H9 II reports headphone and boom-microphone mute state through Events 33
 and 36. Hub 1.0.19.0 changes only the Event 33 volume value for this model and
-exposes the generic Event 36 SET button only for INZONE Buds. `--device-status`
+exposes the generic Event 36 SET button only for INZONE Buds. `device status`
 therefore reports both mute states without offering unsupported hardware SETs.
 
-`--device-status` reports the connected H9 II by name in `device_name`.
+`device status` reports the connected H9 II by name in `device_name`.
 The FNATIC Edition appears as `INZONE H9 II FNATIC Edition` in the CLI and desktop when the headset reports its edition.
 
-`--device-status` sends read-only GET requests, including Event 3 for the
+`device status` sends read-only GET requests, including Event 3 for the
 firmware versions installed on the headset and transceiver. It does not query a
 release service or compare those values with a latest version. Event 160 and
 all firmware lookup, download, update, and flashing paths are intentionally
@@ -277,38 +275,42 @@ unsupported.
 
 ### 3. DSP and EQ Parameter Control
 
-`--set`, `--preset`, and `--windows-import` now save changes to an inactive
+`profile set`, `preset apply`, and `windows import` now save changes to an inactive
 profile without switching audio or cancelling automation. Activate the profile
 explicitly to hear those changes. Edits to the active profile still apply immediately.
 
 ```sh
 # Apply Sony official presets
-inzone-profile --preset fps fps1
-inzone-profile --preset surround immersion_flat
+inzonectl preset apply fps fps1
+inzonectl preset apply surround immersion_flat
 
 # Configure Dynamic Range Control (0: Off, 1: Low, 2: High)
-inzone-profile --set fps drc 2
+inzonectl profile set fps drc 2
 
 # Set custom 10-band EQ values (-12 to +12 dB)
-inzone-profile --set music eq '[0, 0, 1, 2, 0, 0, -1, 1, 2, 3]'
+inzonectl profile set music eq '[0, 0, 1, 2, 0, 0, -1, 1, 2, 3]'
 
 # Enable microphone auto gain control
-inzone-profile --set voice mic_agc true
+inzonectl profile set voice mic_agc true
 
 # Export and import profile settings
-inzone-profile --export my_settings.json
-inzone-profile --import my_settings.json
+inzonectl settings export my_settings.json
+inzonectl settings import my_settings.json
 ```
 
 ### 4. Debug Logging
 
-Add `--debug` anywhere in an `inzone-profile` invocation to record command execution
-and profile verification details. CLI commands also copy debug records to standard error.
+Set `INZONE_DEBUG=1` in the environment of `inzone-control.service` to log
+commands and profile verification. Use `systemctl --user edit inzone-control.service`
+to add the following override, then restart the service.
+
+```ini
+[Service]
+Environment=INZONE_DEBUG=1
+```
 
 ```sh
-inzone-profile --debug fps
-inzone-profile --debug --set fps drc 2
-INZONE_DEBUG=1 inzone-profile --status
+systemctl --user try-restart inzone-control.service
 tail -f ~/.local/state/inzone-linux/debug.log
 ```
 
@@ -331,21 +333,21 @@ Configure a background service to automatically activate surround mode when laun
 
 ```sh
 # Bind executable names to profiles (last argument is priority; higher wins)
-inzone-profile --auto-bind cs2 fps 15
-inzone-profile --auto-bind game.exe surround 10
-inzone-profile --auto-bind discord voice 5
+inzonectl automation bind cs2 fps 15
+inzonectl automation bind game.exe surround 10
+inzonectl automation bind discord voice 5
 
 # View registered auto-switch rules
-inzone-profile --auto-config
+inzonectl automation list
 
 # Enable background service (registers and starts systemd user daemon)
-inzone-profile --auto-enable
+inzonectl automation enable
 
 # Disable service
-inzone-profile --auto-disable
+inzonectl automation disable
 
 # Remove a specific rule
-inzone-profile --auto-remove game.exe
+inzonectl automation remove game.exe
 ```
 
 - **Full Wine / Proton Support**: Accurately detects Windows process names (`*.exe`) running under Steam Proton or Wine in addition to native Linux executables.
@@ -381,15 +383,15 @@ Personalized spatial audio generated via ear photography in the Sony mobile app 
 
 ```sh
 # Import personalized files (automatic Cipher 7 decryption & validation)
-inzone-profile --personalize-import /path/to/personalized_hrtf.hki /path/to/YY2987.ba
+inzonectl personalize import /path/to/personalized_hrtf.hki /path/to/YY2987.ba
 
 # Enable personalized HRTF in surround profile
-inzone-profile --set surround hrtf '"personal"'
+inzonectl profile set surround hrtf '"personal"'
 
 # Reset profiles to the standard HRTF and inspect or retry retired-bank cleanup
-inzone-profile --personalize-reset
-inzone-profile --personalize-cleanup-status
-inzone-profile --personalize-cleanup
+inzonectl personalize reset
+inzonectl personalize cleanup-status
+inzonectl personalize cleanup
 ```
 
 Import decrypts and validates both files into a private staged bank, atomically
@@ -405,17 +407,17 @@ Directly import or export profiles configured in Windows INZONE Hub (`%APPDATA%\
 
 ```sh
 # List profiles in Windows file
-inzone-profile --windows-list /path/to/SoundProfile.json
+inzonectl windows list /path/to/SoundProfile.json
 
 # Import a specific profile to Linux
-inzone-profile --windows-import surround /path/to/SoundProfile.json 1
+inzonectl windows import surround /path/to/SoundProfile.json 1
 
 # Export one Linux profile to a Windows-compatible JSON file
-inzone-profile --windows-export surround exported_profile.json
+inzonectl windows export surround exported_profile.json
 
 # Import or export a complete Windows-compatible collection through the CLI
-inzone-profile --windows-import-collection /path/to/SoundProfile.json
-inzone-profile --windows-export-collection exported_collection.json
+inzonectl windows append /path/to/SoundProfile.json
+inzonectl windows export-collection exported_collection.json
 ```
 
 Collection import appends profiles and reports imported and skipped counts at

@@ -163,7 +163,7 @@ struct InzoneToolsCommand {
             if FileManager.default.fileExists(atPath: InstalledServices.migrationMarker(paths).path) {
                 print("Log out and back in to unload the legacy PipeWire filters.")
             }
-            print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
+            print("Reconnect the USB dongle if needed, then apply a profile with inzonectl profile activate.")
             if let problem = AudioStackRequirements.problem(runner: SystemCommandRunner()) {
                 print("Warning: " + problem)
             }
@@ -179,8 +179,8 @@ struct InzoneToolsCommand {
                 try InstalledServices.refresh(paths: paths)
             }
             let escapedHome = TerminalOutput.escaped(paths.home.path, preservingNewlines: false)
-            print("Installed inzone-profile for \(escapedHome).")
-            print("In the desktop user session, reconnect the USB dongle and run: inzone-profile surround")
+            print("Installed inzonectl and inzone-service for \(escapedHome).")
+            print("In the desktop user session, reconnect the USB dongle and run: inzonectl profile activate surround")
             print(output, terminator: "")
         case "install":
             try options.validate(values: ["repository", "home", "binary", "payload", "expected-plugin-sha256", "tools-binary", "service-binary", "ctl-binary"])
@@ -200,8 +200,8 @@ struct InzoneToolsCommand {
                 try InstalledServices.refresh(paths: paths)
             }
             let escapedHome = TerminalOutput.escaped(paths.home.path, preservingNewlines: false)
-            print("Installed inzone-profile for \(escapedHome).")
-            print("In the desktop user session, reconnect the USB dongle and run: inzone-profile surround")
+            print("Installed inzonectl and inzone-service for \(escapedHome).")
+            print("In the desktop user session, reconnect the USB dongle and run: inzonectl profile activate surround")
         case "install-system":
             try options.validate(values: [
                 "repository", "staging-root", "plugin-procfd", "udev-rule-procfd",

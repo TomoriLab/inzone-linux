@@ -63,7 +63,7 @@ func request(for args: [String]) throws(CommandFailure) -> Request {
         if matches(action, "status"), count == 0 { return Request("GetState", view: device ? .device : .host) }
         if matches(action, "set"), count == 2, let value = Int32(args[3]) {
             if args[2].withCString({ strcasestr($0, "firmware") != nil }) {
-                throw .usage("Firmware versions are read-only.")
+                throw .usage("Unknown device field or out-of-range value: " + args[2] + ". Firmware versions are read-only.")
             }
             if !device && matches(args[2], "playback_volume") {
                 guard (0...100).contains(value) else { throw invalid }

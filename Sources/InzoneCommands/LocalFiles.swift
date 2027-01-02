@@ -134,8 +134,11 @@ func sibling(_ name: String) throws(CommandFailure) -> String {
     return String(cString: pointer) + name
 }
 
-func launchGUI(environment: Arguments) throws(CommandFailure) {
-    let path = try sibling("inzone-gui")
+func launchGUI(environment: Arguments, waitForExit: Bool = false) throws(CommandFailure) {
+    var path = try sibling("inzone-gui")
+    if waitForExit, access(path, X_OK) != 0, let local = homePath(".local/bin/inzone-gui") {
+        path = local
+    }
     guard access(path, X_OK) == 0 else {
         throw CommandFailure(1, "gui_unavailable", "The desktop interface is not installed. Run make gui-install.")
     }
@@ -145,7 +148,7 @@ func launchGUI(environment: Arguments) throws(CommandFailure) {
     guard posix_spawn_file_actions_init(&actions) == 0 else { throw .io("Cannot prepare desktop launch") }
     defer { posix_spawn_file_actions_destroy(&actions) }
     // A detached desktop must not keep either of the caller's pipes open.
-    for fd in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] {
+    for fd in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] where !waitForExit {
         let flags = fd == STDIN_FILENO ? O_RDONLY : O_WRONLY
         let result = posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", flags, 0)
         guard result == 0 else { throw CommandFailure(1, "gui_unavailable", String(cString: strerror(result))) }
@@ -154,4 +157,14 @@ func launchGUI(environment: Arguments) throws(CommandFailure) {
     var arguments: [UnsafeMutablePointer<CChar>?] = [executable, nil]
     let status = posix_spawn(&child, executable, &actions, nil, &arguments, environment)
     guard status == 0 else { throw CommandFailure(1, "gui_unavailable", String(cString: strerror(status))) }
+    guard waitForExit else { return }
+    var disposition: Int32 = 0
+    while waitpid(child, &disposition, 0) < 0 {
+        if inzone_command_errno().pointee != EINTR { throw .io("Cannot wait for the desktop interface") }
+    }
+    if disposition != 0 {
+        let signal = disposition & 0x7f
+        let reason = signal == 0 ? "status \(disposition >> 8)" : "signal \(signal)"
+        throw CommandFailure(1, "gui_failed", "The desktop interface exited with \(reason).")
+    }
 }

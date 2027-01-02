@@ -15,8 +15,8 @@ To set the value from the command line, specify a built-in profile or a custom
 profile identifier.
 
 ```sh
-inzone-profile --set surround playback_frames 128
-inzone-profile --set surround playback_frames null
+inzonectl profile set surround playback_frames 128
+inzonectl profile set surround playback_frames null
 ```
 
 ## What a frame measures

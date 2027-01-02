@@ -19,6 +19,7 @@ final class CommandLineTests: XCTestCase {
         let directory: URL
         let paths: InzonePaths
         let binary: URL
+        let service: URL
         var environment: [String: String]
 
         init(binary source: URL) throws {
@@ -26,6 +27,7 @@ final class CommandLineTests: XCTestCase {
             directory = manager.temporaryDirectory.appendingPathComponent("inzone-command-test-\(UUID().uuidString)")
             paths = InzonePaths(home: directory.appendingPathComponent("desktop user's home"))
             binary = directory.appendingPathComponent("inzone-profile")
+            service = source.deletingLastPathComponent().appendingPathComponent("inzone-service")
             let commands = directory.appendingPathComponent("commands")
             environment = ["HOME": paths.home.path, "PATH": commands.path, "LANG": "C.UTF-8"]
             do {
@@ -99,8 +101,9 @@ final class CommandLineTests: XCTestCase {
             let error = try FileHandle(forWritingTo: errorURL)
             defer { try? output.close(); try? error.close() }
             let process = Process()
-            process.executableURL = binary
-            process.arguments = arguments
+            let script = try XCTUnwrap(Bundle.module.url(forResource: "legacy_command", withExtension: "py", subdirectory: "Fixtures"))
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            process.arguments = [script.path, service.path, binary.path] + arguments
             process.environment = environment
             process.currentDirectoryURL = directory
             process.standardInput = FileHandle.nullDevice
@@ -121,10 +124,13 @@ final class CommandLineTests: XCTestCase {
                 if process.isRunning { _ = Glibc.kill(process.processIdentifier, SIGKILL) }
             }
             process.waitUntilExit()
+            let diagnostic = String(decoding: try Data(contentsOf: errorURL), as: UTF8.self)
+            let notice = "inzone-profile is deprecated. Use inzonectl.\n"
+            XCTAssertTrue(diagnostic.hasPrefix(notice), diagnostic, file: file, line: line)
             let result = CommandResult(
                 status: process.terminationStatus,
                 output: String(decoding: try Data(contentsOf: outputURL), as: UTF8.self),
-                error: String(decoding: try Data(contentsOf: errorURL), as: UTF8.self)
+                error: String(diagnostic.dropFirst(notice.count))
             )
             if timedOut {
                 throw InzoneError.message("CLI command timed out: \(arguments.joined(separator: " "))")
@@ -206,13 +212,12 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
-    func testGlobalDebugFlagWritesLogAndKeepsCommandAvailable() throws {
+    func testLegacyDebugFlagExplainsServiceLoggingAndKeepsCommandAvailable() throws {
         try withFixture { fixture in
             let result = try fixture.command(["--debug", "--status"], allowStandardError: true)
             XCTAssertEqual(result.output, "balanced\n")
-            XCTAssertTrue(result.error.contains("debug mode enabled: command=--status"))
-            let log = try String(contentsOf: fixture.paths.debugLog, encoding: .utf8)
-            XCTAssertTrue(log.contains("debug mode enabled: command=--status"))
+            XCTAssertTrue(result.error.contains("INZONE_DEBUG=1"))
+            XCTAssertTrue(result.error.contains("inzone-control.service"))
         }
     }
 
@@ -526,6 +531,63 @@ final class CommandLineTests: XCTestCase {
                 XCTAssertEqual(result.error, expected, item.field)
                 assertTerminalSafeError(result.error)
             }
+        }
+    }
+
+    func testLegacyDesktopWaitsAndUsesHomeFallback() throws {
+        try withFixture { fixture in
+            let folder = fixture.paths.home.appendingPathComponent(".local/bin")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let homeGUI = folder.appendingPathComponent("inzone-gui")
+            let sibling = fixture.directory.appendingPathComponent("inzone-gui")
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: homeGUI)
+            XCTAssertEqual(Glibc.chmod(homeGUI.path, 0o755), 0)
+            try fixture.command(["--gui"])
+            try Data("#!/bin/sh\n/bin/sleep 0.1\n: > finished\nexit 7\n".utf8).write(to: sibling)
+            XCTAssertEqual(Glibc.chmod(sibling.path, 0o755), 0)
+            let result = try fixture.command(["--gui"], success: false)
+            XCTAssertEqual(result.status, 1)
+            XCTAssertTrue(result.error.contains("status 7"))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent("finished").path))
+        }
+    }
+
+    func testLegacyOutputLayoutAndActivationText() throws {
+        try withFixture { fixture in
+            XCTAssertEqual(try fixture.command(["--settings"]).output, "{\n\n}\n")
+            XCTAssertEqual(try fixture.command(["--auto-config"]).output, "[\n\n]\n")
+            let profiles = try fixture.command(["--profiles"]).output
+            let decoded = try JSONSupport.decode(Data(profiles.utf8))
+            XCTAssertEqual(profiles, try JSONSupport.encode(decoded) + "\n")
+            try fixture.command(["--auto-bind", "demo", "music", "3"])
+            let rules = try fixture.command(["--auto-config"]).output
+            XCTAssertEqual(rules, try JSONSupport.encode([["app": "demo", "profile": "music", "priority": 3]]) + "\n")
+            XCTAssertEqual(try fixture.command(["music"]).output, "Applied profile: music.\n")
+        }
+    }
+
+    func testLegacyRulesDoNotDependOnSystemdStatus() throws {
+        try withFixture { fixture in
+            try fixture.command(["--auto-bind", "game", "music"])
+            let manager = fixture.directory.appendingPathComponent("commands/systemctl")
+            try Data("#!/bin/sh\nexit 1\n".utf8).write(to: manager)
+            XCTAssertEqual(Glibc.chmod(manager.path, 0o755), 0)
+            let output = try fixture.command(["--auto-config"]).output
+            XCTAssertTrue(output.contains("music"))
+            try Data("{".utf8).write(to: fixture.paths.configDirectory.appendingPathComponent("auto-profiles.json"))
+            try fixture.command(["--auto-config"], success: false)
+        }
+    }
+
+    func testLegacyDaemonFlagsForwardToSiblingWithoutUsingPATH() throws {
+        try withFixture { fixture in
+            let tools = fixture.directory.appendingPathComponent("inzone-tools")
+            try Data("#!/bin/sh\nprintf '%s\\n' \"$@\"\n".utf8).write(to: tools)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tools.path)
+            fixture.environment["PATH"] = fixture.directory.appendingPathComponent("missing").path
+            XCTAssertEqual(try fixture.command(["--run-filter-chain"]).output, "run-filter-chain\n")
+            XCTAssertEqual(try fixture.command(["--auto-watch"]).output, "auto-watch\n")
+            try fixture.command(["--auto-watch", "extra"], success: false)
         }
     }
 
