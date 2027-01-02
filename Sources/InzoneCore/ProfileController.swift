@@ -55,7 +55,7 @@ public final class ProfileController: Sendable {
     }
 
     public func isConnected() throws -> Bool {
-        try snapshot().nodes.contains { $0.name.contains("Sony_INZONE_H9_II") }
+        try snapshot().connected
     }
 
     public func activate(
@@ -70,7 +70,7 @@ public final class ProfileController: Sendable {
         if automatic, automation.manualToken() != autoToken {
             throw InzoneError.message("Automatic switching was cancelled because the manual selection changed.")
         }
-        let previous = try apply(identifier)
+        let previous = try apply(identifier, allowCardChange: !automatic && identifier != "restore")
         if !automatic {
             do {
                 try automation.markManual()
@@ -78,11 +78,7 @@ public final class ProfileController: Sendable {
                 let manualError = error
                 try completeRollback(original: manualError, actions: [
                     {
-                        try self.restore(
-                            wirePlumber: previous.wirePlumberConfiguration,
-                            pipeWire: previous.pipeWireConfiguration,
-                            defaultSink: previous.defaultSink
-                        )
+                        try self.restore(previous)
                     },
                 ])
                 throw manualError
@@ -127,10 +123,7 @@ public final class ProfileController: Sendable {
             ]
             if let liveState {
                 actions.append {
-                    try self.restore(
-                        wirePlumber: liveState.wirePlumberConfiguration,
-                        pipeWire: liveState.pipeWireConfiguration, defaultSink: liveState.defaultSink
-                    )
+                    try self.restore(liveState)
                 }
             }
             try completeRollback(original: changeError, actions: actions)
@@ -156,10 +149,7 @@ public final class ProfileController: Sendable {
             var actions: [() throws -> Void] = [{ try settings.save(previous) }]
             if let liveState {
                 actions.append {
-                    try self.restore(
-                        wirePlumber: liveState.wirePlumberConfiguration,
-                        pipeWire: liveState.pipeWireConfiguration, defaultSink: liveState.defaultSink
-                    )
+                    try self.restore(liveState)
                 }
             }
             try completeRollback(original: importError, actions: actions)
@@ -360,10 +350,7 @@ public final class ProfileController: Sendable {
     }
 
     private func restorePersonalizationLiveState(_ state: AppliedProfileState) throws {
-        try restore(
-            wirePlumber: state.wirePlumberConfiguration,
-            pipeWire: state.pipeWireConfiguration, defaultSink: state.defaultSink
-        )
+        try restore(state)
         _ = try Personalization.cleanupRetired(paths: paths)
     }
 
@@ -412,11 +399,7 @@ public final class ProfileController: Sendable {
             ]
             if let activatedState {
                 actions.append {
-                    try self.restore(
-                        wirePlumber: activatedState.wirePlumberConfiguration,
-                        pipeWire: activatedState.pipeWireConfiguration,
-                        defaultSink: activatedState.defaultSink
-                    )
+                    try self.restore(activatedState)
                 }
             }
             try completeRollback(original: resetError, actions: actions)
@@ -578,11 +561,21 @@ public final class ProfileController: Sendable {
         let wirePlumberConfiguration: String
         let pipeWireConfiguration: String
         let defaultSink: String
+        let cardProfileToRestore: String?
+    }
+
+    private func checkCardProfile(_ mode: String?, allowChange: Bool) throws {
+        guard let mode, mode != Self.cardProfile else { return }
+        guard allowChange, mode != "off" else {
+            throw InzoneError.message(
+                "H9 II card profile is \(mode). Select Game/Chat before switching audio."
+            )
+        }
     }
 
     @discardableResult
     private func apply(
-        _ name: String,
+        _ name: String, allowCardChange: Bool = false,
         capturePrevious: ((AppliedProfileState) -> Void)? = nil
     ) throws -> AppliedProfileState {
         let resolved = name == "restore" ? nil : try SettingsStore(paths: paths).resolvedProfile(name)
@@ -592,12 +585,15 @@ public final class ProfileController: Sendable {
         )
         let previous = try String(contentsOf: paths.activeProfile, encoding: .utf8)
         let previousDSP = (try? String(contentsOf: paths.activeDSPProfile, encoding: .utf8)) ?? "{}\n"
-        let wasConnected = try isConnected()
+        let before = try snapshot()
+        try checkCardProfile(before.cardProfile, allowChange: allowCardChange)
+        let wasConnected = before.connected
         let previousDefault = try runner.run(["pactl", "get-default-sink"])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let previousState = AppliedProfileState(
             wirePlumberConfiguration: previous, pipeWireConfiguration: previousDSP,
-            defaultSink: previousDefault
+            defaultSink: previousDefault,
+            cardProfileToRestore: allowCardChange ? before.cardProfile : nil
         )
         capturePrevious?(previousState)
         let template = try String(contentsOf: candidate, encoding: .utf8)
@@ -644,7 +640,7 @@ public final class ProfileController: Sendable {
                 dspDebugEnvironmentSet = false
             }
             if wasConnected {
-                try verifyConnectedProfile(identifier)
+                try verifyConnectedProfile(identifier, previousMode: previousState.cardProfileToRestore)
             }
             if let parkedStreams {
                 let selectedSink = try runner.run(["pactl", "get-default-sink"])
@@ -654,28 +650,33 @@ public final class ProfileController: Sendable {
             return previousState
         } catch {
             let activationError = error
-            do {
-                try parkedStreams?.parkAgain()
-                if restartAttempted {
-                    try restore(wirePlumber: previous, pipeWire: previousDSP, defaultSink: previousDefault)
-                } else {
-                    try writeActive(wirePlumber: previous, pipeWire: previousDSP)
-                }
-                try parkedStreams?.finish(defaultSink: previousDefault)
-            } catch let restorationError {
-                throw rollbackError(original: activationError, restoration: restorationError)
-            }
+            // A failed card or default-sink restore must not skip stream recovery.
+            try completeRollback(original: activationError, actions: [
+                { try parkedStreams?.parkAgain() },
+                {
+                    if restartAttempted {
+                        try self.restore(previousState)
+                    } else {
+                        try self.writeActive(wirePlumber: previous, pipeWire: previousDSP)
+                    }
+                },
+                { try parkedStreams?.restoreOriginalRouting() },
+            ])
             throw activationError
         }
     }
 
-    private func restore(wirePlumber: String, pipeWire: String, defaultSink: String) throws {
+    private func restore(_ state: AppliedProfileState) throws {
         let parkedStreams = try PulseStreamParking.park(runner: runner)
         do {
-            try writeActive(wirePlumber: wirePlumber, pipeWire: pipeWire)
+            try writeActive(wirePlumber: state.wirePlumberConfiguration, pipeWire: state.pipeWireConfiguration)
             try restartAudioServices()
-            try restoreDefaultSink(defaultSink)
-            try parkedStreams?.finish(defaultSink: defaultSink)
+            // The old output may exist only in the previous card profile.
+            if let mode = state.cardProfileToRestore {
+                try restoreCardProfile(mode)
+            }
+            try restoreDefaultSink(state.defaultSink)
+            try parkedStreams?.restoreOriginalRouting(defaultSink: state.defaultSink)
         } catch {
             let restorationError = error
             do {
@@ -686,6 +687,25 @@ public final class ProfileController: Sendable {
             }
             throw restorationError
         }
+    }
+
+    private func restoreCardProfile(_ mode: String) throws {
+        // pactl can be ready before WirePlumber registers the card. Do not
+        // repeat an acknowledged change while waiting for the profile to settle.
+        var requested = false
+        for attempt in 1...40 {
+            if !requested {
+                do {
+                    _ = try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl", "set-card-profile", Self.card, mode])
+                    requested = true
+                } catch let error as CommandError where !error.timedOut && error.output.contains("No such entity") {
+                    if attempt == 40 { throw error }
+                }
+            }
+            if requested, try snapshot().cardProfile == mode { return }
+            if attempt < 40 { Thread.sleep(forTimeInterval: 0.25) }
+        }
+        throw InzoneError.message("Timed out restoring the H9 II card profile \(mode).")
     }
 
     private func restoreDefaultSink(_ defaultSink: String) throws {
@@ -722,7 +742,11 @@ public final class ProfileController: Sendable {
         }
     }
 
-    private func verifyConnectedProfile(_ name: String) throws {
+    private func setCardProfile(_ mode: String) throws {
+        _ = try runner.run(["pactl", "set-card-profile", Self.card, mode])
+    }
+
+    private func verifyConnectedProfile(_ name: String, previousMode: String?) throws {
         let profile = name == "restore" ? nil : try SettingsStore(paths: paths).resolvedProfile(name)
         let template = profile?.templateProfile ?? "restore"
         let chatFrames = ProfileOptions.defaultFrames(for: template)
@@ -744,8 +768,28 @@ public final class ProfileController: Sendable {
             "profile verification started: profile=\(name); template=\(template); "
                 + "game_latency=\(gameFrames)/48000; chat_latency=\(chatFrames)/48000"
         )
-        for attempt in 1...40 {
+        var requestedMode = false
+        var cardChecks = 0
+        var attempt = 0
+        while attempt < 40 {
             let current = try snapshot()
+            if let mode = current.cardProfile, mode != Self.cardProfile {
+                // A newly registered card can briefly report off or another
+                // transient mode. Never turn on a disabled card or force an
+                // automatic switch. Reserve the full node wait for the graph.
+                cardChecks += 1
+                if let previousMode, !requestedMode, mode != "off",
+                   previousMode != Self.cardProfile || cardChecks > 3 {
+                    try setCardProfile(Self.cardProfile)
+                    requestedMode = true
+                }
+                guard cardChecks < 40 else {
+                    throw InzoneError.message("Timed out waiting for Game/Chat. The H9 II card profile is \(mode).")
+                }
+                Thread.sleep(forTimeInterval: 0.1)
+                continue
+            }
+            attempt += 1
             let nodes = current.nodes
             outputs = nodes.filter { $0.name == Self.game || $0.name == Self.chat }
             let names = Set(nodes.map(\.name))
@@ -896,6 +940,10 @@ public final class ProfileController: Sendable {
     private struct Snapshot {
         var nodes: [Node] = []
         var links: [Link] = []
+        var cardProfile: String?
+        var connected: Bool {
+            cardProfile != nil || nodes.contains { $0.name.contains("Sony_INZONE_H9_II") }
+        }
     }
 
     private func snapshot() throws -> Snapshot {
@@ -907,6 +955,13 @@ public final class ProfileController: Sendable {
         for object in objects {
             guard let information = object["info"] as? [String: Any] else { continue }
             switch object["type"] as? String {
+            case "PipeWire:Interface:Device":
+                guard let properties = information["props"] as? [String: Any],
+                      properties["device.name"] as? String == Self.card,
+                      let params = information["params"] as? [String: Any],
+                      let profiles = params["Profile"] as? [[String: Any]],
+                      let name = profiles.first?["name"] as? String, !name.isEmpty else { continue }
+                result.cardProfile = name
             case "PipeWire:Interface:Node":
                 guard let properties = information["props"] as? [String: Any],
                       let name = properties["node.name"] as? String,

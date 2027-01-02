@@ -104,7 +104,10 @@ Unplug and replug the USB dongle to apply the new udev permissions, then activat
 inzonectl profile activate surround
 ```
 
-The Sony spatial audio stack is now active.
+Manually activating a managed profile selects Game/Chat on the H9 II card
+if another mode such as `pro-audio` is stored. A card set to `off` stays off.
+Automatic switching and `restore` preserve the card mode and report a mismatch
+if Game/Chat is unavailable.
 
 Game playback inherits the routing template at 48 kHz. FPS uses 128 frames,
 Music uses 512 and Balanced and Surround use 256. A saved value, including
