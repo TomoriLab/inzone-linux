@@ -108,6 +108,8 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         rejected("SetDeviceField", "firmware", value=1, message="Unknown device field")
         rejected("SetDeviceField", "anc", value=0, message="offline")
         rejected("SetHostField", "mic_volume", value=50, message="offline")
+        rejected("SetPlaybackVolume", "inzone.sony-downmix", value=50, message="offline")
+        rejected("SetPlaybackVolume", "inzone.sony-downmix", value=101, message="0 to 100")
         rejected("ActivateProfile", "voice", message="offline")
         rejected("ApplyPreset", "music", "bass_boost", message="offline")
         rejected("SetAutomationEnabled", value=1, message="offline")

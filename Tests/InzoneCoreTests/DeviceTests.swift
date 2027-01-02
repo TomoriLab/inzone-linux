@@ -171,6 +171,62 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(runner.calls.count, 2)
     }
 
+    func testPlaybackVolumeUsesOnlyTheActiveDefaultAndRejectsStaleChanges() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let paths = InzonePaths(home: directory)
+        try FileManager.default.createDirectory(at: paths.activeProfile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for (profile, sink) in [
+            ("music", GraphRenderer.downmixSink), ("fps", GraphRenderer.downmixFivePointOneSink),
+            ("surround", GraphRenderer.sink), ("voice", ProfileController.chat), ("original", ProfileController.game),
+        ] {
+            let runner = DeviceRunner { args in
+                if args == ["pactl", "get-default-sink"] { return .success(sink + "\n") }
+                return .success("Volume: front-left: 29491 / 45% / -20.82 dB\n")
+            }
+            let controller = ProfileController(paths: paths, runner: runner)
+            try Data("# INZONE profile: \(profile)\n".utf8).write(to: paths.activeProfile)
+            let playback = try XCTUnwrap(controller.playbackVolume())
+            XCTAssertEqual(playback.sink, sink)
+            XCTAssertEqual(playback.percent, 45)
+            XCTAssertEqual(runner.calls.last, ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", sink])
+            XCTAssertThrowsError(try controller.setPlaybackVolume(expectedSink: "old-output", percent: 35))
+            XCTAssertThrowsError(try controller.setPlaybackVolume(expectedSink: sink, percent: 101))
+            try controller.setPlaybackVolume(expectedSink: sink, percent: 35)
+            XCTAssertEqual(runner.calls.filter { $0.contains("set-sink-volume") },
+                           [["pactl", "set-sink-volume", sink, "35%"]])
+        }
+    }
+
+    func testPlaybackSinkRemovedDuringQueryIsUnavailable() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for message in ["No such entity", "Connection refused"] {
+            let runner = DeviceRunner { args in
+                if args == ["pactl", "get-default-sink"] { return .success(ProfileController.game) }
+                return .failure(CommandError(arguments: args, status: 1, output: message))
+            }
+            let controller = ProfileController(paths: InzonePaths(home: directory), runner: runner)
+            if message == "No such entity" { XCTAssertNil(try controller.playbackVolume()) }
+            else { XCTAssertThrowsError(try controller.playbackVolume()) }
+        }
+    }
+
+    func testPlaybackVolumeRefusesHardwareFallbackDuringRebuild() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let paths = InzonePaths(home: directory)
+        try FileManager.default.createDirectory(at: paths.activeProfile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("# INZONE profile: music\n".utf8).write(to: paths.activeProfile)
+        for sink in [ProfileController.game, "other-device", "@DEFAULT_SINK@"] {
+            let runner = DeviceRunner(output: sink)
+            let controller = ProfileController(paths: paths, runner: runner)
+            XCTAssertNil(try controller.playbackVolume())
+            XCTAssertThrowsError(try controller.setPlaybackVolume(expectedSink: sink, percent: 100))
+            XCTAssertFalse(runner.calls.contains { $0.contains("set-sink-volume") })
+        }
+    }
+
     func testHostStatusQueriesHeadsetNodesInCLocale() throws {
         let runner = DeviceRunner { arguments in
             switch arguments.last {

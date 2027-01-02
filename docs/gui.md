@@ -118,6 +118,11 @@ sound profile when ready to activate the configuration.
   briefly interrupt audio. See [Game playback](low-latency/README.md).
 - Changes to the active profile and device controls take effect immediately.
   The service validates values and verifies device writes through readback.
+- **Playback** adjusts the desktop default when it matches the active INZONE
+  profile. A profile or output change cancels a pending Playback adjustment.
+  Navigating to another page preserves a completed adjustment. **Hardware Game**
+  and **Hardware Chat** appear separately when they control different outputs.
+  A virtual output and the hardware volume can both attenuate playback.
 - Microphone controls distinguish software automatic gain, host input volume,
   and hardware microphone mute.
 - Create, rename, or delete custom profiles. Deletion requires confirmation;

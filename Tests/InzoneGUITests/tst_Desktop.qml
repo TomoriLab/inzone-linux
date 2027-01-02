@@ -849,6 +849,123 @@ TestCase {
         mockBackend.busy = false;
         compare(choice.currentIndex, 0);
     }
+    function setPlaybackFixture() {
+        var state = fixture();
+        state.playback_sink = "inzone.sony-downmix";
+        state.host_levels.playback_volume = 38;
+        mockBackend.stateJSON = JSON.stringify(state);
+    }
+    function test_pendingPlaybackChangeDoesNotFollowProfileSwitch() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        compare(volume.value, 38);
+        compare(control("hostVolume_game_volume").value, 60);
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.75, volume.height / 2);
+        var state = fixture();
+        state.playback_sink = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat";
+        state.host_levels.playback_volume = 20;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+        compare(volume.value, 20);
+    }
+    function test_playbackChangeIncludesExpectedSink() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.55, volume.height / 2);
+        tryCompare(mockBackend, "busy", true);
+        compare(mockBackend.calls.length, 1);
+        compare(mockBackend.calls[0].method, "SetPlaybackVolume");
+        compare(mockBackend.calls[0].first, "inzone.sony-downmix");
+        mockBackend.errorMessage = "Output changed";
+        mockBackend.busy = false;
+        compare(volume.value, 38);
+    }
+    function test_microphoneChangeSurvivesPageSwitchAndRefresh() {
+        desktop.currentPage = 1;
+        wait(50);
+        var volume = control("hostVolume_mic_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.4, volume.height / 2);
+        var requested = Math.round(volume.value);
+        desktop.currentPage = 0;
+        var state = fixture();
+        state.host_levels.mic_volume = 20;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(280);
+        compare(mockBackend.calls.length, 1);
+        compare(mockBackend.calls[0].first, "mic_volume");
+        compare(mockBackend.calls[0].value, requested);
+    }
+    function test_playbackHandleClickWithoutMotionDoesNotWrite() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.handle.x + volume.handle.width / 2, volume.height / 2);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_sameSinkProfileSwitchCancelsPendingPlayback() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.75, volume.height / 2);
+        var state = fixture();
+        state.active_profile = "music";
+        state.playback_sink = "inzone.sony-downmix";
+        state.host_levels.playback_volume = 38;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+        compare(volume.value, 38);
+    }
+    function test_hiddenDuplicateHardwareSliderDoesNotWrite() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_game_volume");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.75, volume.height / 2);
+        var state = fixture();
+        state.playback_sink = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game";
+        state.host_levels.playback_volume = 60;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(260);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_deviceSliderPreservesTheGestureAcrossStatusRefresh() {
+        var state = fixture();
+        state.device.fields.anc = 2;
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.currentPage = 2;
+        wait(50);
+        var volume = findChild(control("noiseControlFields").itemAt(1), "deviceSlider");
+        revealControl(volume);
+        mouseClick(volume, volume.width * 0.63, volume.height / 2);
+        var requested = Math.round(volume.value);
+        state.device.fields.ambient_level = 2;
+        mockBackend.stateJSON = JSON.stringify(state);
+        wait(330);
+        compare(mockBackend.calls.length, 1);
+        compare(mockBackend.calls[0].first, "ambient_level");
+        compare(mockBackend.calls[0].value, requested);
+    }
+    function test_playbackGestureAbortsWhenSinkChangesDuringDrag() {
+        setPlaybackFixture();
+        var volume = control("hostVolume_playback_volume");
+        revealControl(volume);
+        mousePress(volume, volume.handle.x + 9, volume.height / 2);
+        mouseMove(volume, volume.width * 0.64, volume.height / 2);
+        var state = fixture();
+        state.playback_sink = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat";
+        state.host_levels.playback_volume = 20;
+        mockBackend.stateJSON = JSON.stringify(state);
+        mouseMove(volume, volume.width * 0.8, volume.height / 2);
+        mouseRelease(volume, volume.width * 0.8, volume.height / 2);
+        wait(275);
+        compare(mockBackend.calls.length, 0);
+        compare(volume.value, 20);
+    }
     function test_failedMicrophoneVolumeRestoresReportedState() {
         desktop.currentPage = 1;
         wait(50);

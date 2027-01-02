@@ -720,11 +720,11 @@ public final class InzoneDevice: @unchecked Sendable {
     }
 
     /// Returns nil when the node does not exist, for example while the dongle is disconnected.
-    private static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
+    static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
         do {
             // Absolute, so the runner does not wrap it in a second /usr/bin/env.
             return try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
-        } catch let error as CommandError where error.output.contains("No such entity") {
+        } catch let error as CommandError where !error.timedOut && error.output.contains("No such entity") {
             return nil
         }
     }

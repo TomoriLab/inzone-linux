@@ -170,7 +170,7 @@ public struct Installer {
         var backupPaths = [
             ".config/wireplumber/wireplumber.conf.d/51-inzone-h9-ii.conf", ".local/lib/ladspa/inzone_dsp.so",
             ".local/share/inzone-linux/python", ".config/inzone-h9-ii", ".local/bin/inzone-profile",
-            ".config/wireplumber/wireplumber.conf.d/52-inzone-game-chat.conf", ".config/mpv/mpv.conf",
+            ".config/wireplumber/wireplumber.conf.d/52-inzone-game-chat.conf",
             ".config/systemd/user/inzone-profile-auto.service",
             ".config/systemd/user/inzone-filter-chain.service",
             ".config/systemd/user/default.target.wants/inzone-filter-chain.service",
@@ -197,7 +197,6 @@ public struct Installer {
             paths.filterChainConfiguration, paths.activeDSPProfile, paths.legacyDSPProfile,
             data.appendingPathComponent("README.md"), data.appendingPathComponent("docs"),
             executable, unit, filterUnit, filterEnableLink,
-            home.appendingPathComponent(".config/mpv/mpv.conf"),
         ]
         if !options.installExecutable { rollbackTargets.removeAll { $0 == executable } }
         let rollbackSnapshots = try snapshotInstallationTargets(rollbackTargets, into: rollbackRoot)
@@ -258,18 +257,6 @@ public struct Installer {
             if manager.fileExists(atPath: paths.legacyDSPProfile.path) {
                 // The legacy daemon fragment must not load a second copy of the managed filter nodes.
                 try write(Data("{}\n".utf8), to: paths.legacyDSPProfile, permissions: 0o644)
-            }
-            let mpv = home.appendingPathComponent(".config/mpv/mpv.conf")
-            if manager.fileExists(atPath: mpv.path) {
-                let previousFile = try readDataAndSafeRegularFilePermissions(from: mpv)
-                guard let previous = String(data: previousFile.data, encoding: .utf8) else {
-                    throw InzoneError.message("The mpv configuration must be UTF-8.")
-                }
-                let updated = previous.replacingOccurrences(
-                    of: "alsa_output.usb-Sony_INZONE_H9_II-00.iec958-stereo",
-                    with: "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
-                )
-                try write(Data(updated.utf8), to: mpv, permissions: previousFile.permissions)
             }
             if let publication = assetPublication, publication.exchanged {
                 let retainedAssets = backup.appendingPathComponent(".local/share/inzone-linux/assets")
