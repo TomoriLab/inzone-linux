@@ -2,7 +2,6 @@ SWIFTC ?= swiftc
 SWIFT_DSP_FLAGS ?= -O -whole-module-optimization
 MODULE_CACHE ?= ../.build/native-module-cache
 SWIFT_SOURCES := $(wildcard ../Sources/InzoneDSP/*.swift)
-DEBUG_OBJECT ?= debug.o
 OUTPUT ?= inzone_dsp.so
 
 DSP_INPUTS := $(SWIFT_SOURCES) ../Sources/CLADSPA/include/header.h ../Sources/CLADSPA/module.modulemap Makefile
@@ -14,7 +13,7 @@ DSP_COMPILER = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS "$(
 all: $(OUTPUT)
 
 # Only the extra object can require AVX2. Keep the loader and fallback at the target baseline.
-ifneq (,$(filter x86_64-%,$(shell $(CC) -dumpmachine)))
+ifneq (,$(filter x86_64-%,$(shell "$(SWIFTC)" -print-target-info | sed -n 's/.*"triple"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')))
 AVX2_OBJECT := $(OUTPUT).avx2.o
 DISPATCH_FLAGS := -D INZONE_AVX2_DISPATCH
 
@@ -26,18 +25,14 @@ $(AVX2_OBJECT): $(DSP_INPUTS)
 	mv "$@.new" "$@"
 endif
 
-$(OUTPUT): $(DSP_INPUTS) $(DEBUG_OBJECT) $(AVX2_OBJECT) exports.map
+$(OUTPUT): $(DSP_INPUTS) $(AVX2_OBJECT) exports.map
 	@mkdir -p "$(@D)"
 	$(DSP_COMPILER) -module-name InzoneDSP $(DISPATCH_FLAGS) \
-		-emit-library $(SWIFT_SOURCES) $(DEBUG_OBJECT) $(AVX2_OBJECT) -lm \
+		-emit-library $(SWIFT_SOURCES) $(AVX2_OBJECT) -lm \
 		-Xlinker --gc-sections -Xlinker --version-script=exports.map -Xlinker --exclude-libs=ALL \
 		-Xlinker -z -Xlinker now -Xlinker -fini -Xlinker inzone_dsp_finalize \
 		-o "$@.new"
 	mv "$@.new" "$@"
-
-$(DEBUG_OBJECT): debug.c ../Sources/CLADSPA/include/header.h
-	@mkdir -p "$(@D)"
-	$(CC) -O2 -fPIC -I ../Sources/CLADSPA/include -c debug.c -o $@
 
 PLUGIN_HASH = $(shell sha256sum "$(OUTPUT)" 2>/dev/null | cut -c1-16)
 install: $(OUTPUT)

@@ -161,9 +161,9 @@ set(INZONE_DSP_BINARY "${CMAKE_BINARY_DIR}/native/inzone_dsp.so")
 file(GLOB INZONE_DSP_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Sources/InzoneDSP/*.swift")
 add_custom_command(OUTPUT "${INZONE_DSP_BINARY}"
     COMMAND "${INZONE_MAKE}" -B -C "${CMAKE_SOURCE_DIR}/native"
-        "OUTPUT=${INZONE_DSP_BINARY}" "DEBUG_OBJECT=${CMAKE_BINARY_DIR}/native/debug.o"
+        "OUTPUT=${INZONE_DSP_BINARY}"
         "SWIFTC=${CMAKE_Swift_COMPILER}" "MODULE_CACHE=${CMAKE_BINARY_DIR}/native-module-cache" ${INZONE_NATIVE_MAKE_ARGUMENTS}
-    DEPENDS ${INZONE_DSP_SOURCES} native/Makefile native/debug.c native/exports.map
+    DEPENDS ${INZONE_DSP_SOURCES} native/Makefile native/exports.map
         Sources/CLADSPA/include/header.h Sources/CLADSPA/module.modulemap
     COMMENT "Building the LADSPA plugin for desktop setup" VERBATIM)
 add_custom_target(inzone-desktop-dsp DEPENDS "${INZONE_DSP_BINARY}")

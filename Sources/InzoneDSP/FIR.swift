@@ -169,7 +169,7 @@ struct FIRState {
     private mutating func loadCoefficientBank(root: CoefficientRoot) -> Bool {
         guard let coefficients else { return false }
         return withCoefficientRoot(root: root) { path in
-            let directory = inzone_dsp_open(path, Int32(INZONE_DSP_DIRECTORY_FLAGS))
+            let directory = inzone_dsp_open(path, Int32(INZONE_DSP_DIRECTORY_FLAGS), 0)
             guard directory >= 0 else { return false }
             defer { _ = inzone_dsp_close(directory) }
 

@@ -92,7 +92,7 @@ parallelism is limited to two jobs for hosted runner memory.
 
 Toolchains, sysroots, package build directories, logs, and artifacts use
 `RUNNER_TEMP`. The `trixie` test step additionally writes `native/inzone_dsp.so`,
-`native/debug.o`, and `.build/native-module-cache` in the checkout. Each job
+`native/inzone_dsp.so.avx2.o`, and `.build/native-module-cache` in the checkout. Each job
 starts with fresh preparation and build directories. `SOURCE_DATE_EPOCH` is the
 checked-out commit's timestamp.
 

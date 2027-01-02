@@ -112,7 +112,7 @@ cmake -S "$repository" -B "$build_directory" -G Ninja \
     -DINZONE_BUNDLED_QT_PREFIX="$qt_prefix" \
     -DCPACK_PROJECT_CONFIG_FILE="$build_directory/${toolchain_label}-cpack.cmake" \
     "-DINZONE_SWIFTPM_FLAGS=--jobs;$build_jobs;--sdk;$sysroot;-Xswiftc;-sdk;-Xswiftc;$sysroot;-Xcc;--gcc-toolchain=$sysroot/usr" \
-    "-DINZONE_NATIVE_MAKE_ARGUMENTS=CC=$swift_toolchain/usr/bin/clang --sysroot=$sysroot --gcc-toolchain=$sysroot/usr;SWIFT_DSP_FLAGS=-O -whole-module-optimization -sdk $sysroot -Xcc --gcc-toolchain=$sysroot/usr" \
+    "-DINZONE_NATIVE_MAKE_ARGUMENTS=SWIFT_DSP_FLAGS=-O -whole-module-optimization -sdk $sysroot -Xcc --gcc-toolchain=$sysroot/usr" \
     "$@"
 cmake --build "$build_directory" --parallel "$build_jobs"
 cpack --config "$build_directory/CPackConfig.cmake" -G DEB

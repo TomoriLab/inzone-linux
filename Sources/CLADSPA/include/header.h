@@ -32,7 +32,7 @@ void *inzone_dsp_memmove(void *destination, const void *source, size_t count)
 /* File access is restricted to LADSPA instantiation. Audio callbacks never
  * perform file I/O or inspect process environment state.
  */
-int inzone_dsp_open(const char *path, int flags) __asm__("open");
+int inzone_dsp_open(const char *path, int flags, mode_t mode) __asm__("open");
 int inzone_dsp_openat(int directory, const char *path, int flags) __asm__("openat");
 ssize_t inzone_dsp_read(int file, void *destination, size_t count) __asm__("read");
 int inzone_dsp_close(int file) __asm__("close");
@@ -40,33 +40,14 @@ int inzone_dsp_fstat(int file, struct stat *status) __asm__("fstat");
 int *inzone_dsp_errno_location(void) __asm__("__errno_location");
 char *inzone_dsp_getenv(const char *name) __asm__("getenv");
 
-int inzone_dsp_debug_open(const char *path);
-
 #if defined(__x86_64__)
-/* The compiler checks both the CPU feature and OS support for saving YMM state. */
-static inline bool inzone_dsp_supports_avx2(void) {
-    return __builtin_cpu_supports("avx2");
-}
-
+#include <sys/platform/x86.h>
 const LADSPA_Descriptor *inzone_dsp_avx2_descriptor(unsigned long index);
 void inzone_dsp_avx2_finalize(void);
 #endif
 
-static inline void inzone_dsp_debug_write(int file, const char *message, size_t count) {
-    while (count > 0) {
-        ssize_t result = write(file, message, count);
-        if (result > 0) {
-            message += result;
-            count -= (size_t)result;
-        } else if (result < 0 && errno == EINTR) {
-            continue;
-        } else {
-            return;
-        }
-    }
-}
-
 enum {
+    INZONE_DSP_LOG_FLAGS = O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK,
     INZONE_DSP_DIRECTORY_FLAGS = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
     INZONE_DSP_FILE_FLAGS = O_RDONLY | O_NOFOLLOW | O_CLOEXEC,
     INZONE_DSP_FILE_TYPE_MASK = S_IFMT,
