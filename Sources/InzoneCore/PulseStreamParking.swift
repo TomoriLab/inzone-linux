@@ -55,6 +55,7 @@ final class PulseStreamParking {
         let sinkName = "inzone_h9_ii_park_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let output = try runner.run([
             "pactl", "load-module", "module-null-sink", "sink_name=\(sinkName)",
+            "sink_properties=state.restore-props=false",
         ], input: nil, timeout: 10)
         let moduleIdentifier = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Int(moduleIdentifier) != nil else {
@@ -88,7 +89,10 @@ final class PulseStreamParking {
     }
 
     func finish(defaultSink: String) throws {
-        let sinks = try Self.listSinks(runner: runner)
+        try finish(defaultSink: defaultSink, sinks: Self.listSinks(runner: runner))
+    }
+
+    private func finish(defaultSink: String, sinks: [Int: String]) throws {
         guard let defaultIdentifier = sinks.first(where: { $0.value == defaultSink })?.key else {
             throw InzoneError.message("The playback sink is unavailable after profile switching: \(defaultSink).")
         }
@@ -106,7 +110,16 @@ final class PulseStreamParking {
     }
 
     func restoreOriginalRouting() throws {
-        try finish(defaultSink: previousDefaultSink)
+        // WirePlumber can publish the default before pinned outputs such as Chat.
+        // Give all original routes one shared deadline before falling back.
+        let required = Set(inputs.map(\.originalSink)).union([previousDefaultSink])
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        var sinks = try Self.listSinks(runner: runner)
+        while !required.isSubset(of: sinks.values), ProcessInfo.processInfo.systemUptime < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+            sinks = try Self.listSinks(runner: runner)
+        }
+        try finish(defaultSink: previousDefaultSink, sinks: sinks)
     }
 
     private func move(_ identifier: Int, to sink: String, sinkIdentifier: Int) throws {
