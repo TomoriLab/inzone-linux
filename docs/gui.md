@@ -109,13 +109,14 @@ sound profile when ready to activate the configuration.
 
 ## Edit settings
 
-- Select a profile to preview its options. **Apply profile** activates it.
+- Select a profile to edit its options. Changes to inactive profiles are saved
+  without switching audio or cancelling automation. **Apply profile** activates it.
 - Equalizer sliders edit a draft. **Apply equalizer** sends all ten gains in one
   request. Failed applies retain the draft, and background refreshes preserve it.
 - **Sound → Sound processing → Game playback frames** sets the block size for
-  Game profiles. The default is 64 frames. Selecting a value applies the
-  profile immediately and can briefly interrupt audio. See [Game playback](low-latency/README.md).
-- DSP switches and device controls apply their labeled setting when activated.
+  Game profiles. The default is 64 frames. Changing the active profile can
+  briefly interrupt audio. See [Game playback](low-latency/README.md).
+- Changes to the active profile and device controls take effect immediately.
   The service validates values and verifies device writes through readback.
 - Microphone controls distinguish software automatic gain, host input volume,
   and hardware microphone mute.

@@ -20,7 +20,7 @@ struct InzoneCommand {
     --profile-clone PROFILE [NAME]      Clone a built-in or custom profile
     --profile-rename PROFILE NAME       Rename a custom profile
     --profile-delete PROFILE            Delete an inactive, unreferenced custom profile
-    --set PROFILE KEY JSON_VALUE        Change and apply one DSP option
+    --set PROFILE KEY JSON_VALUE        Save an option and reapply only if active
     --export FILE.json                  Export DSP settings
     --import FILE.json                  Import and apply DSP settings
     --preset [PROFILE PRESET]           List or apply Sony EQ presets
@@ -150,9 +150,9 @@ struct InzoneCommand {
         case "--set":
             try count(arguments, [4], usage: "--set PROFILE KEY JSON_VALUE")
             let value = try JSONSupport.decode(Data(arguments[3].utf8))
-            try controller.changeOptions(arguments[1], updates: [arguments[2]: value])
+            let effect = try controller.changeOptions(arguments[1], updates: [arguments[2]: value])
             let profile = TerminalOutput.escaped(arguments[1], preservingNewlines: false)
-            print("Applied DSP settings for \(profile).")
+            print("\(effect == .applied ? "Applied" : "Saved") DSP settings for \(profile).")
         case "--export":
             try count(arguments, [2], usage: "--export FILE.json")
             try AtomicFile.write(Data((try settings.encode(settings.load()) + "\n").utf8), to: file(arguments[1]))
@@ -165,9 +165,9 @@ struct InzoneCommand {
             if arguments.count == 1 {
                 print(try JSONSupport.encode(SonyPresets.labels))
             } else {
-                try controller.changeOptions(arguments[1], updates: presets.preset(arguments[2]))
+                let effect = try controller.changeOptions(arguments[1], updates: presets.preset(arguments[2]))
                 let preset = TerminalOutput.escaped(arguments[2], preservingNewlines: false)
-                print("Applied Sony preset \(preset).")
+                print("\(effect == .applied ? "Applied" : "Saved") Sony preset \(preset).")
             }
         case "--windows-list":
             try count(arguments, [2], usage: "--windows-list FILE.json")

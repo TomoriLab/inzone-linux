@@ -5,8 +5,8 @@ If you hear clicks under load, try **128** and then **256**. A larger block
 gives the system more time to finish each cycle at the cost of more delay.
 It does not improve the resolution of the audio.
 
-The selector saves the value in the selected profile and activates it.
-Switching profiles or changing the block size can briefly interrupt playback
+The selector saves the value and reapplies it only if the profile is active.
+Switching profiles or changing the active block size can briefly interrupt playback
 and calls. Voice profiles use Chat and have no Game selector. Existing profiles
 without a saved value use 64 on their next activation.
 

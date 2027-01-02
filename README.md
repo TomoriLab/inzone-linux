@@ -253,6 +253,11 @@ all firmware lookup, download, update, and flashing paths are intentionally
 unsupported.
 
 ### 3. DSP and EQ Parameter Control
+
+`--set`, `--preset`, and `--windows-import` now save changes to an inactive
+profile without switching audio or cancelling automation. Activate the profile
+explicitly to hear those changes. Edits to the active profile still apply immediately.
+
 ```sh
 # Apply Sony official presets
 inzone-profile --preset fps fps1

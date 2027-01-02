@@ -45,7 +45,9 @@ public enum LiveProfiles {
             for (profile, options) in changes {
                 try LiveDiagnosticCancellation.check()
                 print("Checking \(profile) \(try JSONSupport.encode(options, pretty: false))")
-                try controller.changeOptions(profile, updates: options)
+                if try controller.changeOptions(profile, updates: options) == .saved {
+                    try controller.activate(profile)
+                }
                 try LiveDiagnosticCancellation.check()
                 let target = profile == "surround" ? ProfileController.surround : ProfileController.game
                 _ = try runner.run([

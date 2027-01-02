@@ -54,7 +54,8 @@ do not emit this service's signal.
 
 - `SetProfileOptions` accepts the same keys and validation as the CLI: `drc`,
   `output_alc`, `mic_agc`, `hrtf`, `eq`, `eq_enable`, `sound_mode`, and `base_eq`.
-  Updating options applies the selected profile, matching CLI behavior.
+  `SetProfileOptions` and `ApplyPreset` save inactive profiles without switching
+  audio or cancelling automation. Editing the active profile reapplies it.
 - `device_fields` in the state document supplies device field names, allowed
   values, and labels. Device writes use the existing verified HID operations.
   `ambient_level` and `voice_focus` require Ambient Sound mode.
@@ -79,6 +80,7 @@ previous state and display the diagnostic.
 | Key | Contents |
 | --- | --- |
 | `version` | Integer schema version |
+| `supports_inactive_edits` | When true, editing an inactive profile preserves routing and automation. Older services omit this flag and may switch profiles on edit. |
 | `active_profile` | Active identifier, or `original` when original routing is active or configuration is absent. An unreadable configuration leaves this value empty and sets `profile_error`. |
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `presets` | Object mapping Sony preset identifiers to display names |

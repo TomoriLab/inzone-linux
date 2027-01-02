@@ -218,9 +218,13 @@ final class CommandLineTests: XCTestCase {
 
     func testOptionUpdateExportImportAndManualSwitchToken() throws {
         try withFixture { fixture in
-            try fixture.command(["--set", "music", "drc", "2"])
-            XCTAssertEqual(try fixture.command(["--status"]).output.trimmingCharacters(in: .whitespacesAndNewlines), "music")
+            let result = try fixture.command(["--set", "music", "drc", "2"])
+            XCTAssertTrue(result.output.contains("Saved"))
+            XCTAssertEqual(try fixture.command(["--status"]).output, "balanced\n")
             XCTAssertEqual(try fixture.settings()["music"]?["drc"] as? Int, 2)
+            XCTAssertTrue(AutomationStore(paths: fixture.paths).manualToken().isEmpty)
+            let active = try fixture.command(["--set", "balanced", "drc", "1"])
+            XCTAssertTrue(active.output.contains("Applied"))
             XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.paths.configDirectory.appendingPathComponent("manual-switch").path))
             let destination = fixture.directory.appendingPathComponent("a user's settings.json")
             try fixture.command(["--export", destination.path])
@@ -232,6 +236,18 @@ final class CommandLineTests: XCTestCase {
             let settingsFile = fixture.paths.configDirectory.appendingPathComponent("profile-settings.json")
             let attributes = try FileManager.default.attributesOfItem(atPath: settingsFile.path)
             XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        }
+    }
+
+    func testPresetSavesInactiveProfileWithoutActivatingIt() throws {
+        try withFixture { fixture in
+            let path = fixture.paths.assetsDirectory.appendingPathComponent("sony-presets.json")
+            try Data(#"{"presets":{"flat":{"output_alc":true}}}"#.utf8).write(to: path)
+            let result = try fixture.command(["--preset", "music", "flat"])
+            XCTAssertTrue(result.output.contains("Saved"))
+            XCTAssertEqual(try fixture.settings()["music"]?["output_alc"] as? Bool, true)
+            XCTAssertEqual(try fixture.command(["--status"]).output, "balanced\n")
+            XCTAssertTrue(AutomationStore(paths: fixture.paths).manualToken().isEmpty)
         }
     }
 
@@ -400,6 +416,7 @@ final class CommandLineTests: XCTestCase {
             let tableFile = fixture.paths.assetsDirectory.appendingPathComponent("sony-eq-tables.json")
             try Data(JSONSupport.encode(table).utf8).write(to: tableFile)
             try fixture.command(["--windows-import", "music", source.path, "1"])
+            XCTAssertEqual(try fixture.command(["--status"]).output, "balanced\n")
             let destination = fixture.directory.appendingPathComponent("exported.json")
             try fixture.command(["--windows-export", "music", destination.path])
             let profiles = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: destination)) as? [[String: Any]])
