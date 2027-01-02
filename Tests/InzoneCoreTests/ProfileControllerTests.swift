@@ -24,11 +24,11 @@ final class ProfileControllerTests: XCTestCase {
             ]),
             .output(restart), .output(active, "active\n"),
             .output(["systemctl", "--user", "unset-environment", "INZONE_DSP_DEBUG_LOG"]),
-            .output(["pw-dump"], try downmixNodes(latency: 128)),
+            .output(["pw-dump"], try downmixNodes(latency: 128, gameLatency: 128)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 128),
             .output(["pw-cli", "enum-params", "11", "Props"], "eq0: Gain"),
-            .output(["pw-dump"], try downmixNodes(latency: 128)),
+            .output(["pw-dump"], try downmixNodes(latency: 128, gameLatency: 128)),
         ])
         let controller = ProfileController(paths: fixture.paths, runner: runner, dspDebugLog: dspLog)
 
@@ -69,11 +69,11 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 256)),
-            .output(["pw-dump"], try downmixNodes(latency: 512, linked: false)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512, linked: false)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
-            .output(["pw-dump"], try downmixNodes(latency: 512)),
+            .silence(target: GraphRenderer.downmixSink, frames: 512),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512)),
         ])
 
         let logger = RecordingDiagnosticLogger()
@@ -96,7 +96,7 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 256)),
             .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 128)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
             .silence(target: GraphRenderer.downmixSink, frames: 128),
@@ -116,11 +116,11 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 512, completeFamily: false)),
-            .output(["pw-dump"], try downmixNodes(latency: 512)),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512, completeFamily: false)),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
-            .output(["pw-dump"], try downmixNodes(latency: 512)),
+            .silence(target: GraphRenderer.downmixSink, frames: 512),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512)),
         ])
 
         try ProfileController(paths: fixture.paths, runner: runner).activate("music")
@@ -136,10 +136,10 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 512)),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
-            .output(["pw-dump"], try downmixNodes(latency: 512, linked: false)),
+            .silence(target: GraphRenderer.downmixSink, frames: 512),
+            .output(["pw-dump"], try downmixNodes(latency: 512, gameLatency: 512, linked: false)),
             .output(restart),
             .output(["pactl", "set-default-sink", previousSink]),
         ])
@@ -272,7 +272,7 @@ final class ProfileControllerTests: XCTestCase {
             .output(restart), .output(active),
             .output(["pw-dump"], spatial),
             .output(["pactl", "set-default-sink", ProfileController.surround]),
-            .silence(target: ProfileController.surround),
+            .silence(target: ProfileController.surround, frames: 256),
             .output(["pw-dump"], spatial),
         ])
 
@@ -293,7 +293,7 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try surroundNodes(linkedToGame: true, completeFamily: false)),
             .output(["pw-dump"], complete),
             .output(["pactl", "set-default-sink", ProfileController.surround]),
-            .silence(target: ProfileController.surround),
+            .silence(target: ProfileController.surround, frames: 256),
             .output(["pw-dump"], complete),
         ])
 
@@ -314,7 +314,7 @@ final class ProfileControllerTests: XCTestCase {
             .output(restart), .output(active),
             .output(["pw-dump"], spatial),
             .output(["pactl", "set-default-sink", ProfileController.surround]),
-            .silence(target: ProfileController.surround),
+            .silence(target: ProfileController.surround, frames: 256),
             .output(["pw-dump"], spatial),
             .output(restart),
             .output(["pactl", "set-default-sink", previousSink]),
@@ -335,9 +335,9 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 128)),
+            .output(["pw-dump"], try downmixNodes(latency: 128, gameLatency: 128)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink, timedOut: true),
+            .silence(target: GraphRenderer.downmixSink, frames: 128, timedOut: true),
             .output(restart),
             .output(["pactl", "set-default-sink", previousSink]),
         ])
@@ -358,9 +358,9 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 128)),
+            .output(["pw-dump"], try downmixNodes(latency: 128, gameLatency: 128)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 128),
             .output(["pw-cli", "enum-params", "11", "Props"], "volume: 1.0"),
             .failure(restart),
             .output(["systemctl", "--user", "show", "wireplumber.service", "-p", "Result", "--value"], "exit-code"),
@@ -423,9 +423,9 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 128)),
+            .output(["pw-dump"], try downmixNodes(latency: 128, gameLatency: 128)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 128),
             .output(["pw-cli", "enum-params", "11", "Props"], "volume: 1.0"),
             .output(restart),
             .output(["pactl", "set-default-sink", previousSink]),
@@ -452,9 +452,9 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 256)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 256),
             .output(["pw-cli", "enum-params", "11", "Props"], "volume: 1.0"),
             .output(restart),
             .failure(["pactl", "set-default-sink", previousSink]),
@@ -514,11 +514,11 @@ final class ProfileControllerTests: XCTestCase {
             .output(["pw-dump"], try nodes(latency: 256)),
             .output(["pactl", "get-default-sink"], previousSink),
             .output(restart), .output(active),
-            .output(["pw-dump"], try downmixNodes(latency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 256)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 256),
             .output(["pw-cli", "enum-params", "11", "Props"], "game_drc: Mode\noutput_alc: Enable"),
-            .output(["pw-dump"], try downmixNodes(latency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 256)),
         ])
 
         try ProfileController(paths: fixture.paths, runner: runner)
@@ -836,7 +836,7 @@ final class ProfileControllerTests: XCTestCase {
             .output(restart), .output(active),
             .output(["pw-dump"], try downmixNodesWithMicrophone(latency: 256)),
             .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
-            .silence(target: GraphRenderer.downmixSink),
+            .silence(target: GraphRenderer.downmixSink, frames: 256),
             .output(["pw-dump"], try downmixNodesWithMicrophone(latency: 256)),
             .output(["pw-cli", "enum-params", "18", "Props"], "volume: 1.0"),
             .output(restart),
@@ -1240,7 +1240,7 @@ final class ProfileControllerTests: XCTestCase {
     }
 
     private func downmixNodesWithMicrophone(latency: Int) throws -> String {
-        var values = try JSONSupport.decode(Data(downmixNodes(latency: latency).utf8)) as! [[String: Any]]
+        var values = try JSONSupport.decode(Data(downmixNodes(latency: latency, gameLatency: latency).utf8)) as! [[String: Any]]
         values.append([
             "id": 18,
             "type": "PipeWire:Interface:Node",
@@ -1252,7 +1252,7 @@ final class ProfileControllerTests: XCTestCase {
     private func surroundNodes(
         linkedToGame: Bool, completeFamily: Bool = true
     ) throws -> String {
-        var values = try JSONSupport.decode(Data(nodes(latency: 256, gameLatency: 64).utf8)) as! [[String: Any]]
+        var values = try JSONSupport.decode(Data(nodes(latency: 256, gameLatency: 256).utf8)) as! [[String: Any]]
         values.append([
             "id": 13, "type": "PipeWire:Interface:Node",
             "info": ["props": ["node.name": ProfileController.surround]],

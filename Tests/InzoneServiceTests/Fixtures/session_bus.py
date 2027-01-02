@@ -68,8 +68,11 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         assert state["device"]["connected"] is False
         assert len(state["profiles"]) == 5
         assert state["playback_frame_choices"] == [32, 64, 128, 256, 512]
-        assert state["default_playback_frames"] == 64
-        assert all(profile["options"]["playback_frames"] == 64 for profile in state["profiles"])
+        defaults = {"fps": 128, "music": 512, "voice": 256, "balanced": 256, "surround": 256}
+        for profile in state["profiles"]:
+            assert profile["template_playback_frames"] == defaults[profile["template"]]
+            assert profile["playback_frames_inherited"] is True
+            assert profile["options"]["playback_frames"] == defaults[profile["template"]]
         assert len(state["device_fields"]) == 14
         assert "bass_boost" in state["presets"]
         if len(sys.argv) > 3:

@@ -9,6 +9,14 @@ public struct WindowsSoundProfile {
     public let options: [String: Any]
     public let source: Data
 
+    /// Importing an entry without the Linux extension restores template
+    /// inheritance, even when the destination previously had an override.
+    public var importUpdates: [String: Any] {
+        var updates = options
+        if updates["playback_frames"] == nil { updates["playback_frames"] = NSNull() }
+        return updates
+    }
+
     public init(
         identifier: String? = nil, name: String, surround: Bool,
         templateProfile: String? = nil,
@@ -363,9 +371,7 @@ public struct SonyPresets {
             "DynamicRangeCompression": Self.compressionEnums[options.drc],
             Self.templateProfileField: templateProfile,
         ]
-        if options.playbackFrames != ProfileOptions.defaultPlaybackFrames {
-            item[Self.playbackFramesField] = options.playbackFrames
-        }
+        item[Self.playbackFramesField] = options.playbackFrames
         for (field, gain) in zip(Self.fields, options.equalizer) {
             item["EQGain_" + field] = Int(gain)
         }
@@ -382,7 +388,7 @@ public struct SonyPresets {
         return nil
     }
 
-    private static func setCaseInsensitive(_ key: String, value: Any, in fields: inout [String: Any]) {
+    private static func setCaseInsensitive(_ key: String, value: Any?, in fields: inout [String: Any]) {
         let matches = fields.keys.filter { $0.caseInsensitiveCompare(key) == .orderedSame }
         for existing in matches {
             fields.removeValue(forKey: existing)

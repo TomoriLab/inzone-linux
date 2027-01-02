@@ -136,8 +136,13 @@ public final class LiveControlBackend: ControlBackend {
         writeReply = nil
         let settings = SettingsStore(paths: paths)
         let profiles = try controller.availableProfiles().map { profile -> [String: Any] in
-            ["id": profile.identifier, "name": profile.name, "template": profile.templateProfile,
-             "built_in": profile.isBuiltIn, "options": settings.dictionary(profile.options)]
+            // Older clients expect a numeric value even when the profile inherits its template.
+            var options = settings.dictionary(profile.options)
+            options["playback_frames"] = profile.gameFrames
+            return ["id": profile.identifier, "name": profile.name, "template": profile.templateProfile,
+                    "built_in": profile.isBuiltIn, "options": options,
+                    "template_playback_frames": profile.templateFrames,
+                    "playback_frames_inherited": profile.options.playbackFrames == nil]
         }
         var activeProfile = ""
         var profileError = ""
@@ -152,7 +157,6 @@ public final class LiveControlBackend: ControlBackend {
             "profile_error": profileError,
             "profiles": profiles,
             "playback_frame_choices": ProfileOptions.playbackFrameChoices,
-            "default_playback_frames": ProfileOptions.defaultPlaybackFrames,
             "presets": SonyPresets.labels,
             "device": ["connected": false],
             "device_fields": InzoneDevice.fields.map { field -> [String: Any] in

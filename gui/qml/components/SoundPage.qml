@@ -197,16 +197,23 @@ ColumnLayout {
                     Layout.preferredWidth: 210
                     Accessible.name: "Game playback frames at 48 kHz"
                     readonly property var choices: page.app.state.playback_frame_choices || []
-                    model: choices.map(function(frames) {
-                        var suffix = frames === page.app.state.default_playback_frames ? " (default)"
-                                   : frames === 32 ? " (experimental)" : "";
-                        return frames + " · " + (frames / 48).toFixed(2) + " ms" + suffix;
-                    })
-                    reportedIndex: choices.indexOf(page.app.options.playback_frames)
+                    readonly property var templateFrames: page.app.selectedProfile
+                        ? page.app.selectedProfile.template_playback_frames : undefined
+                    readonly property bool supportsReset: Number.isInteger(templateFrames)
+                    model: {
+                        var labels = choices.map(function(frames) {
+                            var suffix = frames === 32 ? " (experimental)" : "";
+                            return frames + " · " + (frames / 48).toFixed(2) + " ms" + suffix;
+                        });
+                        if (supportsReset) labels.push("Use template default (" + templateFrames + ")");
+                        return labels;
+                    }
+                    reportedIndex: supportsReset && page.app.selectedProfile.playback_frames_inherited
+                        ? choices.length : choices.indexOf(page.app.options.playback_frames)
                     enabled: page.app.canChange && reportedIndex >= 0
                     onActivated: function(index) {
-                        if (index !== reportedIndex && index >= 0 && index < choices.length)
-                            page.app.changeOption("playback_frames", choices[index]);
+                        if (index === reportedIndex || index < 0 || index >= count) return;
+                        page.app.changeOption("playback_frames", index === choices.length ? null : choices[index]);
                     }
                 }
             }

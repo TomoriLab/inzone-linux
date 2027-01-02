@@ -114,7 +114,7 @@ sound profile when ready to activate the configuration.
 - Equalizer sliders edit a draft. **Apply equalizer** sends all ten gains in one
   request. Failed applies retain the draft, and background refreshes preserve it.
 - **Sound → Sound processing → Game playback frames** sets the block size for
-  Game profiles. The default is 64 frames. Changing the active profile can
+  Game profiles. **Use template default** removes the saved override. Changing the active profile can
   briefly interrupt audio. See [Game playback](low-latency/README.md).
 - Changes to the active profile and device controls take effect immediately.
   The service validates values and verifies device writes through readback.

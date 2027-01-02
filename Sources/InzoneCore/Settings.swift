@@ -3,9 +3,15 @@ import Foundation
 
 public struct ProfileOptions: Codable, Equatable, Sendable {
     public static let playbackFrameChoices = [32, 64, 128, 256, 512]
-    public static let defaultPlaybackFrames = 64
+    private static let templateFrames = [
+        "fps": 128, "music": 512, "balanced": 256, "surround": 256, "voice": 256, "restore": 256,
+    ]
 
-    public var playbackFrames: Int
+    public static func defaultFrames(for template: String) -> Int {
+        templateFrames[template] ?? 256
+    }
+
+    public var playbackFrames: Int?
     public var drc: Int
     public var outputALC: Bool
     public var microphoneAGC: Bool
@@ -19,7 +25,7 @@ public struct ProfileOptions: Codable, Equatable, Sendable {
         drc: Int = 0, outputALC: Bool = false, microphoneAGC: Bool = false,
         hrtf: String = "standard", equalizer: [Double] = Array(repeating: 0, count: 10),
         equalizerEnabled: Bool = false, soundMode: String = "standard", baseEqualizer: Bool = true,
-        playbackFrames: Int = Self.defaultPlaybackFrames
+        playbackFrames: Int? = nil
     ) {
         self.playbackFrames = playbackFrames
         self.drc = drc
@@ -32,7 +38,7 @@ public struct ProfileOptions: Codable, Equatable, Sendable {
         self.baseEqualizer = baseEqualizer
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case drc, hrtf
         case outputALC = "output_alc"
         case microphoneAGC = "mic_agc"
@@ -41,23 +47,6 @@ public struct ProfileOptions: Codable, Equatable, Sendable {
         case soundMode = "sound_mode"
         case baseEqualizer = "base_eq"
         case playbackFrames = "playback_frames"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        // Custom profiles saved before the frame selector lack only this field.
-        try self.init(
-            drc: fields.decode(Int.self, forKey: .drc),
-            outputALC: fields.decode(Bool.self, forKey: .outputALC),
-            microphoneAGC: fields.decode(Bool.self, forKey: .microphoneAGC),
-            hrtf: fields.decode(String.self, forKey: .hrtf),
-            equalizer: fields.decode([Double].self, forKey: .equalizer),
-            equalizerEnabled: fields.decode(Bool.self, forKey: .equalizerEnabled),
-            soundMode: fields.decode(String.self, forKey: .soundMode),
-            baseEqualizer: fields.decode(Bool.self, forKey: .baseEqualizer),
-            playbackFrames: fields.contains(.playbackFrames)
-                ? fields.decode(Int.self, forKey: .playbackFrames) : Self.defaultPlaybackFrames
-        )
     }
 
     public var hasEqualizer: Bool { equalizerEnabled || equalizer.contains(where: { $0 != 0 }) }
@@ -91,6 +80,8 @@ public struct ResolvedProfile: Equatable, Sendable {
 
     public var isSurround: Bool { templateProfile == "surround" }
     public var isVoice: Bool { templateProfile == "voice" }
+    public var templateFrames: Int { ProfileOptions.defaultFrames(for: templateProfile) }
+    public var gameFrames: Int { isVoice ? templateFrames : options.playbackFrames ?? templateFrames }
 }
 
 public struct SoundProfileStore: Sendable {
@@ -381,12 +372,13 @@ public struct SettingsStore: Sendable {
     }
 
     public func dictionary(_ options: ProfileOptions) -> [String: Any] {
-        [
+        var result: [String: Any] = [
             "drc": options.drc, "output_alc": options.outputALC, "mic_agc": options.microphoneAGC,
             "hrtf": options.hrtf, "eq": options.equalizer, "eq_enable": options.equalizerEnabled,
             "sound_mode": options.soundMode, "base_eq": options.baseEqualizer,
-            "playback_frames": options.playbackFrames,
         ]
+        result["playback_frames"] = options.playbackFrames
+        return result
     }
 
     public func encode(_ settings: [String: ProfileOptions], pretty: Bool = true) throws -> String {
@@ -397,9 +389,11 @@ public struct SettingsStore: Sendable {
         return try JSONSupport.encode(values, pretty: pretty)
     }
 
+    private static let optionKeys = Set(ProfileOptions.CodingKeys.allCases.map(\.rawValue))
+
     public func updated(_ options: ProfileOptions, with updates: [String: Any]) throws -> ProfileOptions {
         var value = dictionary(options)
-        guard Set(updates.keys).isSubset(of: Set(value.keys)) else {
+        guard Set(updates.keys).isSubset(of: Self.optionKeys) else {
             throw InzoneError.message("Unknown DSP setting")
         }
         value.merge(updates) { _, replacement in replacement }
@@ -407,10 +401,14 @@ public struct SettingsStore: Sendable {
               !["f", "d"].contains(String(cString: drc.objCType)), (0...2).contains(drc.intValue) else {
             throw InzoneError.message("DRC mode must be an integer from 0 to 2")
         }
-        guard let frames = value["playback_frames"] as? NSNumber, !Self.isBoolean(frames),
-              !["f", "d"].contains(String(cString: frames.objCType)),
-              ProfileOptions.playbackFrameChoices.contains(frames.intValue) else {
-            throw InzoneError.message("playback_frames must be an integer in \(ProfileOptions.playbackFrameChoices)")
+        var frames: Int?
+        if let raw = value["playback_frames"], !(raw is NSNull) {
+            guard let number = raw as? NSNumber, !Self.isBoolean(number),
+                  !["f", "d"].contains(String(cString: number.objCType)),
+                  ProfileOptions.playbackFrameChoices.contains(number.intValue) else {
+                throw InzoneError.message("playback_frames must be null or an integer in \(ProfileOptions.playbackFrameChoices)")
+            }
+            frames = number.intValue
         }
         func boolean(_ key: String) throws -> Bool {
             guard let number = value[key] as? NSNumber, Self.isBoolean(number) else {
@@ -440,7 +438,7 @@ public struct SettingsStore: Sendable {
         return try ProfileOptions(
             drc: drc.intValue, outputALC: boolean("output_alc"), microphoneAGC: boolean("mic_agc"),
             hrtf: hrtf, equalizer: equalizer, equalizerEnabled: boolean("eq_enable"),
-            soundMode: mode, baseEqualizer: boolean("base_eq"), playbackFrames: frames.intValue
+            soundMode: mode, baseEqualizer: boolean("base_eq"), playbackFrames: frames
         )
     }
 

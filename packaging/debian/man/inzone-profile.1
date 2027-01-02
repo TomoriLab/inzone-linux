@@ -48,7 +48,8 @@ Save a DSP option. Only edits to the active profile take effect immediately. Sup
 and
 .BR playback_frames .
 Game playback accepts 32, 64, 128, 256 or 512 frames at 48 kHz.
-The default is 64 frames.
+Use null to inherit the template. FPS uses 128 frames, Music uses 512,
+and Balanced and Surround use 256. Saved values override these defaults.
 Boolean options use JSON
 .B true
 or

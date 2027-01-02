@@ -49,7 +49,7 @@ struct InzoneCommand {
 
     DSP keys: drc (0..2), output_alc, mic_agc, hrtf, eq, eq_enable,
               sound_mode, base_eq, playback_frames. Boolean values use JSON true or false.
-    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices) (default \(ProfileOptions.defaultPlaybackFrames)).
+    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices). Use null to inherit the template.
     EQ: ten integer gains from -12 to 12 dB, ordered from 31.5 Hz to 16 kHz.
     """
 
@@ -186,7 +186,7 @@ struct InzoneCommand {
             guard profile.surround == (try settings.resolvedProfile(arguments[1])).isSurround else {
                 throw InzoneError.message("Windows Surround must match the destination profile's spatial processing.")
             }
-            try controller.changeOptions(arguments[1], updates: profile.options)
+            try controller.changeOptions(arguments[1], updates: profile.importUpdates)
             print("Imported Windows profile \(index).")
         case "--windows-export":
             try count(arguments, [3], usage: "--windows-export PROFILE FILE.json")

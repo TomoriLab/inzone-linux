@@ -699,11 +699,8 @@ public final class ProfileController: Sendable {
     private func verifyConnectedProfile(_ name: String) throws {
         let profile = name == "restore" ? nil : try SettingsStore(paths: paths).resolvedProfile(name)
         let template = profile?.templateProfile ?? "restore"
-        let chatFrames = [
-            "fps": 128, "music": 512, "voice": 256,
-            "balanced": 256, "restore": 256, "surround": 256,
-        ][template]!
-        let gameFrames = profile.map { $0.isVoice ? chatFrames : $0.options.playbackFrames } ?? chatFrames
+        let chatFrames = ProfileOptions.defaultFrames(for: template)
+        let gameFrames = profile?.gameFrames ?? chatFrames
         let surroundFamily = Set([
             GraphRenderer.surroundStereoSink,
             GraphRenderer.surroundFivePointOneSink,

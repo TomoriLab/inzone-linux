@@ -239,6 +239,16 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
+    func testExplicitPlaybackOverrideResetsToTemplate() throws {
+        try withFixture { fixture in
+            try fixture.command(["--set", "music", "playback_frames", "64"])
+            XCTAssertEqual(try fixture.settings()["music"]?["playback_frames"] as? Int, 64)
+            try fixture.command(["--set", "music", "playback_frames", "null"])
+            XCTAssertNil(try fixture.settings()["music"]?["playback_frames"])
+            XCTAssertEqual(try SettingsStore(paths: fixture.paths).resolvedProfile("music").gameFrames, 512)
+        }
+    }
+
     func testPresetSavesInactiveProfileWithoutActivatingIt() throws {
         try withFixture { fixture in
             let path = fixture.paths.assetsDirectory.appendingPathComponent("sony-presets.json")
@@ -415,7 +425,13 @@ final class CommandLineTests: XCTestCase {
             let table = ["tables": Dictionary(uniqueKeysWithValues: bands.map { ($0, rows) })]
             let tableFile = fixture.paths.assetsDirectory.appendingPathComponent("sony-eq-tables.json")
             try Data(JSONSupport.encode(table).utf8).write(to: tableFile)
+            try fixture.command(["--set", "music", "playback_frames", "64"])
             try fixture.command(["--windows-import", "music", source.path, "1"])
+            XCTAssertNil(try fixture.settings()["music"]?["playback_frames"])
+            let explicit = #"[{"ProfileName":"Custom","EQPreset":"CUSTOM","EQGain_1kHz":3,"x-inzone-linux-playback-frames":64}]"#
+            try Data(explicit.utf8).write(to: source)
+            try fixture.command(["--windows-import", "music", source.path, "1"])
+            XCTAssertEqual(try fixture.settings()["music"]?["playback_frames"] as? Int, 64)
             XCTAssertEqual(try fixture.command(["--status"]).output, "balanced\n")
             let destination = fixture.directory.appendingPathComponent("exported.json")
             try fixture.command(["--windows-export", "music", destination.path])
