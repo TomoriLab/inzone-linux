@@ -356,6 +356,18 @@ TestCase {
         wait(30);
         compare(mockBackend.calls.length, 0);
     }
+    function test_staleDeviceIsDistinguishedFromDisconnect() {
+        var state = fixture();
+        state.device_stale = true;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(control("headsetConnection"), "text", "Headset busy · last known status");
+        verify(desktop.canChangeDevice);
+        state.device = {connected: false};
+        state.device_stale = false;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(control("headsetConnection"), "text", "Headset disconnected");
+        verify(!desktop.canChangeDevice);
+    }
     function test_headsetSummaryFollowsTheConnectedEdition() {
         var state = fixture();
         var title = control("headsetName");

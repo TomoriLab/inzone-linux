@@ -201,10 +201,10 @@ public final class InzoneDevice: @unchecked Sendable {
         try self.init(home: InzonePaths().home)
     }
 
-    public init(home: URL, deviceURL: URL? = nil) throws {
+    public init(home: URL, deviceURL: URL? = nil, lockTimeout: TimeInterval = 5) throws {
         let directory = home.appendingPathComponent(".config/inzone-h9-ii")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        deviceLock = try FileLock(url: directory.appendingPathComponent("device.lock"), nonblocking: true)
+        deviceLock = try FileLock(url: directory.appendingPathComponent("device.lock"), waitTimeout: lockTimeout)
         do {
             let path = try deviceURL ?? Self.discover()
             descriptor = Glibc.open(path.path, O_RDWR | O_NONBLOCK | O_CLOEXEC)
@@ -219,7 +219,7 @@ public final class InzoneDevice: @unchecked Sendable {
 
     init(home: URL, ownedDescriptor: Int32) throws {
         guard ownedDescriptor >= 0 else { throw InzoneError.message("Invalid HID transport descriptor.") }
-        deviceLock = try FileLock(url: home.appendingPathComponent(".config/inzone-h9-ii/device.lock"), nonblocking: true)
+        deviceLock = try FileLock(url: home.appendingPathComponent(".config/inzone-h9-ii/device.lock"), waitTimeout: 5)
         descriptor = ownedDescriptor
         let flags = Glibc.fcntl(descriptor, F_GETFL)
         guard flags >= 0, Glibc.fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) >= 0 else {

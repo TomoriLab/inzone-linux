@@ -69,7 +69,8 @@ static int handle_request(sd_bus_message *message, void *data, sd_bus_error *err
     result = service->handler(method, first, second, value, &response, &error_message, service->context);
     if (result != 0 || !response) {
         const char *name = result == 1 ? "dev.zeroday0619.Error.InvalidRequest"
-                                      : "dev.zeroday0619.Error.OperationFailed";
+                          : result == 3 ? "dev.zeroday0619.Error.Busy"
+                                        : "dev.zeroday0619.Error.OperationFailed";
         sd_bus_error_set(error, name, error_message ? error_message : "The operation failed.");
         free(response);
         free(error_message);

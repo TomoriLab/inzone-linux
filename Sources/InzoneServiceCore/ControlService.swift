@@ -111,6 +111,8 @@ public final class LiveControlBackend: ControlBackend {
     private let runner: any CommandRunning
     private let controller: ProfileController
     private let offline: Bool
+    private var deviceCache = DeviceStatusCache()
+    private var writeReply: [String: Any]?
     /// Installed PipeWire and WirePlumber versions do not change while the service runs, so they are
     /// checked once: nil means not checked yet, `.some(nil)` checked without a problem. Not locked:
     /// `inzone_dbus_serve` dispatches requests one at a time (see `ControlDispatcher`). Add a lock
@@ -125,6 +127,8 @@ public final class LiveControlBackend: ControlBackend {
     }
 
     public func state() throws -> [String: Any] {
+        let confirmed = writeReply
+        writeReply = nil
         let settings = SettingsStore(paths: paths)
         let profiles = try controller.availableProfiles().map { profile -> [String: Any] in
             ["id": profile.identifier, "name": profile.name, "template": profile.templateProfile,
@@ -171,12 +175,12 @@ public final class LiveControlBackend: ControlBackend {
             state["audio_error"] = "Audio access is disabled in offline mode."
             return state
         }
-        do {
-            // Releasing the device after each request preserves direct CLI access.
-            let device = try InzoneDevice(home: paths.home)
+        let snapshot = confirmed ?? deviceCache.poll {
+            let device = try InzoneDevice(home: paths.home, lockTimeout: 0)
             defer { device.close() }
-            state["device"] = try device.snapshot()
-        } catch { state["device_error"] = error.localizedDescription }
+            return try device.snapshot()
+        }
+        state.merge(snapshot) { _, new in new }
         do { state["host_levels"] = try InzoneDevice.hostLevels(runner: runner) }
         catch { state["audio_error"] = error.localizedDescription }
         if audioStackProblem == nil { audioStackProblem = AudioStackRequirements.problem(runner: runner) }
@@ -215,7 +219,11 @@ public final class LiveControlBackend: ControlBackend {
             case .setDeviceField:
                 let device = try InzoneDevice(home: paths.home)
                 defer { device.close() }
-                try device.setField(request.first, value: request.value)
+                // Capture the reply before another process can acquire device.lock.
+                writeReply = try deviceCache.writeAndRefresh(
+                    write: { try device.setField(request.first, value: request.value) },
+                    read: { try device.snapshot() }
+                )
             case .setHostField:
                 try InzoneDevice.setHostField(request.first, value: request.value, runner: runner)
             case .applyPreset:

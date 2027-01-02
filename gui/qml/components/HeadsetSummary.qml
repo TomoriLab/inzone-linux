@@ -28,7 +28,10 @@ Surface {
                 color: summary.app.theme.text; font.pixelSize: summary.app.compactNavigation ? 17 : 21; font.weight: Font.DemiBold
             }
             Text {
-                text: summary.app.state.device_error ? "Headset status unavailable" : summary.device.connected ? "Connected via USB transceiver" : "Headset disconnected"
+                objectName: "headsetConnection"
+                text: summary.app.state.device_error ? "Headset status unavailable"
+                    : summary.app.state.device_stale ? "Headset busy · last known status"
+                    : summary.device.connected ? "Connected via USB transceiver" : "Headset disconnected"
                 textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 color: summary.app.theme.secondaryText; font.pixelSize: 12
             }
