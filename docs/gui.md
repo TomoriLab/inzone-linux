@@ -214,7 +214,9 @@ readback as the CLI. See the [D-Bus API](dbus.md) for the wire contract.
 D-Bus requests run on a serial Swift worker queue so profile changes do not block
 the Qt event loop. A QML timer publishes completed results on the GUI thread
 because Qt Bridge's Linux event loop does not run Swift's main dispatch queue.
-Background reads do not block editing.
+The worker subscribes to service changes from the CLI and other clients.
+Notifications trigger one refresh once local operations finish. Periodic reads
+remain enabled for watcher updates and recovery. Background reads do not block editing.
 
 The service releases the HID lock after each request. While an older installation or diagnostic tool
 holds the lock, the desktop can display the last connected status for up to
