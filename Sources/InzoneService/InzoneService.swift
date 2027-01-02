@@ -55,6 +55,13 @@ private func handleRequest(
     }
 }
 
+private func pendingState(_ context: UnsafeMutableRawPointer?) -> UnsafeMutablePointer<CChar>? {
+    guard let context else { return nil }
+    let dispatcher = Unmanaged<ControlDispatcher>.fromOpaque(context).takeUnretainedValue()
+    guard let state = try? dispatcher.pendingState() else { return nil }
+    return strdup(state)
+}
+
 @main
 struct InzoneControlService {
     static func main() {
@@ -82,7 +89,9 @@ struct InzoneControlService {
         ))
         var errorMessage: UnsafeMutablePointer<CChar>?
         let result = withExtendedLifetime(dispatcher) {
-            inzone_dbus_serve(handleRequest, Unmanaged.passUnretained(dispatcher).toOpaque(), &errorMessage)
+            inzone_dbus_serve_observing(
+                handleRequest, pendingState, Unmanaged.passUnretained(dispatcher).toOpaque(), &errorMessage
+            )
         }
         defer { inzone_dbus_free(errorMessage) }
         if result < 0 {

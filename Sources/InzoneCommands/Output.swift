@@ -103,7 +103,12 @@ extension Request {
             guard let profile = object["active_profile"]?.string else { throw .badResponse }
             let device = object["device"]
             let connected = matches(device?["connected"]?.encoded ?? "", "true")
-            let headset = connected ? device?["device_name"]?.string ?? "Connected" : "Unavailable"
+            var headset = connected ? device?["device_name"]?.string ?? "Connected" : "Unavailable"
+            if matches(object["device_stale"]?.encoded ?? "", "true") {
+                headset += " (last confirmed status)"
+            } else if device?["incomplete_reports"] != nil {
+                headset += " (incomplete status)"
+            }
             let issue = object["profile_error"]?.string ?? ""
             let active = issue.isEmpty ? profile : "Unavailable (" + issue + ")"
             let readable = "Active profile  " + safeText(active) + "\nHeadset         " + safeText(headset)

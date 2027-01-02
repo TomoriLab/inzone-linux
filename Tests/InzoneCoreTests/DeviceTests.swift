@@ -707,7 +707,9 @@ final class DeviceTests: XCTestCase {
                 Self.send(descriptor, bytes: Self.response(query, payload: [observed, 20, 255, 0]))
             }
         }) { device in
-            XCTAssertNoThrow(try device.setField("anc", value: 1, verificationTimeout: 0.5))
+            let readback = try device.setField("anc", value: 1, verificationTimeout: 0.5)
+            XCTAssertEqual(readback.event, "ambient")
+            XCTAssertEqual(Array(readback.payload), [1, 20, 255, 0])
         }
     }
 
@@ -730,6 +732,7 @@ final class DeviceTests: XCTestCase {
             }
         }) { device in
             XCTAssertThrowsError(try device.setField("anc", value: 1, verificationTimeout: 0.12)) { error in
+                XCTAssertTrue(error is UnconfirmedDeviceWrite)
                 XCTAssertTrue(error.localizedDescription.contains("Unconfirmed anc:"))
                 XCTAssertTrue(error.localizedDescription.contains("requested 1, observed 0"))
             }

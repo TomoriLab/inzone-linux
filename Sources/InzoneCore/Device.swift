@@ -73,18 +73,75 @@ public struct DeviceNotification: Equatable, Sendable {
     public let status: [String: String]
 }
 
-public struct DeviceSnapshot {
-    public let status: [String: Any]
-    public let watermarks: [String: UInt64]
+public struct DeviceSnapshot: Sendable {
+    public private(set) var reports: [String: [UInt8]]
+    public private(set) var watermarks: [String: UInt64]
+
+    public private(set) var incompleteReports: Set<String>
+
+    public init(reports: [String: [UInt8]], watermarks: [String: UInt64], incompleteReports: Set<String> = []) {
+        self.reports = reports
+        self.watermarks = watermarks
+        self.incompleteReports = incompleteReports
+    }
+
+    /// Reuse a missing event only within an uninterrupted observation. A late
+    /// notification must still be newer than the last confirmed readback.
+    public mutating func retainMissingReports(from previous: DeviceSnapshot) {
+        guard connected, previous.connected else { return }
+        for (name, report) in previous.reports where reports[name] == nil {
+            reports[name] = report
+            watermarks[name] = previous.watermarks[name]
+            incompleteReports.insert(name)
+        }
+    }
+
+    public var connected: Bool { reports["connection"]?.first == 1 }
+    public var status: [String: Any] {
+        guard connected else { return ["connected": false, "raw": reports] }
+        var result = InzoneDevice.describe(reports)
+        if !incompleteReports.isEmpty { result["incomplete_reports"] = incompleteReports.sorted() }
+        return result
+    }
 
     public func shouldApply(_ notification: DeviceNotification) -> Bool {
         notification.revision > (watermarks[notification.eventName] ?? 0)
     }
+
+    public mutating func apply(_ notification: DeviceNotification) {
+        guard shouldApply(notification), connected || notification.eventName == "connection" else { return }
+        if notification.eventName == "connection", notification.payload.first != 1 {
+            reports.removeAll()
+            incompleteReports.removeAll()
+        }
+        incompleteReports.remove(notification.eventName)
+        reports[notification.eventName] = Array(notification.payload)
+        watermarks[notification.eventName] = notification.revision
+    }
+
+    public mutating func apply(_ readback: DeviceFieldReadback) {
+        guard connected, readback.watermark >= (watermarks[readback.event] ?? 0) else { return }
+        incompleteReports.remove(readback.event)
+        reports[readback.event] = Array(readback.payload)
+        watermarks[readback.event] = readback.watermark
+    }
 }
 
-public struct DeviceObservation {
+public struct DeviceFieldReadback: Sendable {
+    public let event: String
+    public let payload: Data
+    public let watermark: UInt64
+}
+
+public struct UnconfirmedDeviceWrite: LocalizedError {
+    public let message: String
+    public var errorDescription: String? { message }
+}
+
+public struct DeviceObservation: Sendable {
     public let snapshot: DeviceSnapshot
     public let notifications: AsyncStream<DeviceNotification>
+    public let startingRevision: UInt64
 
     public func shouldApply(_ notification: DeviceNotification) -> Bool {
         snapshot.shouldApply(notification)
@@ -576,31 +633,42 @@ public final class InzoneDevice: @unchecked Sendable {
         var data = ["connection": Array(connection.payload)]
         var watermarks = ["connection": connection.notificationWatermark]
         guard data["connection"]?.first == 1 else {
-            return DeviceSnapshot(status: ["connected": false, "raw": data], watermarks: watermarks)
+            return DeviceSnapshot(reports: data, watermarks: watermarks)
         }
+        var missing = Set<String>()
         for event in deviceEvents where event.name != "connection" {
             do {
                 let response = try transactWithWatermark(event.name)
                 data[event.name] = Array(response.payload)
                 watermarks[event.name] = response.notificationWatermark
             }
-            catch is DeviceTimeout { continue }
+            catch is DeviceTimeout {
+                missing.insert(event.name)
+                // Do not accept an event from before this connection snapshot.
+                watermarks[event.name] = connection.notificationWatermark
+            }
         }
-        return DeviceSnapshot(status: Self.describe(data), watermarks: watermarks)
+        return DeviceSnapshot(reports: data, watermarks: watermarks, incompleteReports: missing)
     }
 
     public func observe() throws -> DeviceObservation {
         operationLock.lock()
         defer { operationLock.unlock() }
+        state.lock()
+        let revision = notificationRevision
+        state.unlock()
         let stream = notifications()
-        return DeviceObservation(snapshot: try snapshotWithWatermarks(), notifications: stream)
+        return DeviceObservation(snapshot: try snapshotWithWatermarks(), notifications: stream, startingRevision: revision)
     }
 
     public func setField(_ name: String, value: Int) throws {
-        try setField(name, value: value, verificationTimeout: 1.5)
+        _ = try setField(name, value: value, verificationTimeout: 1.5)
     }
 
-    func setField(_ name: String, value: Int, verificationTimeout: TimeInterval) throws {
+    @discardableResult
+    public func setField(
+        _ name: String, value: Int, verificationTimeout: TimeInterval
+    ) throws -> DeviceFieldReadback {
         operationLock.lock()
         defer { operationLock.unlock() }
         guard verificationTimeout.isFinite, verificationTimeout > 0 else {
@@ -609,8 +677,11 @@ public final class InzoneDevice: @unchecked Sendable {
         guard let field = Self.fields.first(where: { $0.name == name }), field.values.contains(value) else {
             throw InzoneError.message("Unknown device field or out-of-range value: \(name)")
         }
-        var payload = Array(try transact(field.eventName))
-        if payload[field.index] == value { return }
+        let current = try transactWithWatermark(field.eventName)
+        var payload = Array(current.payload)
+        if payload[field.index] == value {
+            return DeviceFieldReadback(event: field.eventName, payload: current.payload, watermark: current.notificationWatermark)
+        }
         if ["ambient_level", "voice_focus"].contains(field.name), payload[0] != 2 {
             throw InzoneError.message("Select Ambient Sound mode before changing \(field.name).")
         }
@@ -619,25 +690,35 @@ public final class InzoneDevice: @unchecked Sendable {
             throw InzoneError.message("The noise-control button must include at least two modes.")
         }
         if field.eventName == "auto_power", value != 0 { payload[1] = UInt8(value) }
-        _ = try transact(field.eventName, kind: 2, payload: Data(payload))
+        do {
+            _ = try transact(field.eventName, kind: 2, payload: Data(payload))
+        } catch {
+            throw UnconfirmedDeviceWrite(message: error.localizedDescription)
+        }
         let deadline = ProcessInfo.processInfo.systemUptime + verificationTimeout
         var lastObserved: Int?
         repeat {
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
             guard remaining > 0 else { break }
             do {
-                let observed = Array(try transact(field.eventName, timeout: remaining))
-                lastObserved = Int(observed[field.index])
-                if lastObserved == value { return }
+                let observed = try transactWithWatermark(field.eventName, timeout: remaining)
+                lastObserved = Int(observed.payload[field.index])
+                if lastObserved == value {
+                    return DeviceFieldReadback(
+                        event: field.eventName, payload: observed.payload, watermark: observed.notificationWatermark
+                    )
+                }
             } catch is DeviceTimeout {
                 break
+            } catch {
+                throw UnconfirmedDeviceWrite(message: error.localizedDescription)
             }
             // Verify convergence without repeating a command the headset may have already applied.
             let delay = min(0.05, max(0, deadline - ProcessInfo.processInfo.systemUptime))
             if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         } while ProcessInfo.processInfo.systemUptime < deadline
         let observed = lastObserved.map(String.init) ?? "no reply"
-        throw InzoneError.message(
+        throw UnconfirmedDeviceWrite(message:
             "Unconfirmed \(field.name): requested \(value), observed \(observed)."
         )
     }

@@ -31,6 +31,8 @@ Surface {
                 objectName: "headsetConnection"
                 text: !summary.app.backend.connected || summary.app.state.device_error ? "Headset status unavailable"
                     : summary.app.state.device_stale ? "Headset busy · last known status"
+                    : summary.device.connected && (summary.device.incomplete_reports || []).length > 0
+                      ? "Connected · refreshing incomplete status"
                     : summary.device.connected ? "Connected via USB transceiver" : "Headset disconnected"
                 textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 color: summary.app.theme.secondaryText; font.pixelSize: 12

@@ -358,6 +358,9 @@ TestCase {
     }
     function test_staleDeviceIsDistinguishedFromDisconnect() {
         var state = fixture();
+        state.device.incomplete_reports = ["headphone"];
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(control("headsetConnection"), "text", "Connected · refreshing incomplete status");
         state.device_stale = true;
         mockBackend.stateJSON = JSON.stringify(state);
         tryCompare(control("headsetConnection"), "text", "Headset busy · last known status");

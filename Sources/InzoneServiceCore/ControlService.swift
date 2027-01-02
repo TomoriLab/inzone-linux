@@ -170,8 +170,13 @@ public struct ControlReply {
 
 public protocol ControlBackend: AnyObject {
     func state() throws -> [String: Any]
+    func hasPendingState() -> Bool
     func query(_ request: ControlRequest) throws -> ControlPayload
     func apply(_ request: ControlRequest) throws -> [String: Any]
+}
+
+extension ControlBackend {
+    public func hasPendingState() -> Bool { false }
 }
 
 /// The D-Bus loop serializes requests before they reach the existing core controllers.
@@ -179,6 +184,27 @@ public final class ControlDispatcher {
     private let backend: any ControlBackend
 
     public init(backend: any ControlBackend) { self.backend = backend }
+
+    private var retryStateAfter: TimeInterval?
+
+    public func pendingState(now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> String? {
+        // Draining the observation queue consumes its change flag. Keep the
+        // request pending until a complete signal payload can be assembled.
+        let changed = backend.hasPendingState()
+        if let deadline = retryStateAfter {
+            guard now >= deadline else { return nil }
+        } else if !changed {
+            return nil
+        }
+        do {
+            let payload = try JSONSupport.encode(backend.state(), pretty: false)
+            retryStateAfter = nil
+            return payload
+        } catch {
+            retryStateAfter = now + 1
+            throw error
+        }
+    }
 
     public func dispatch(_ request: ControlRequest) throws -> ControlReply {
         if request.method.isQuery {
@@ -214,12 +240,10 @@ public final class LiveControlBackend: ControlBackend {
     private let runner: any CommandRunning
     private let controller: ProfileController
     private let offline: Bool
+    private let deviceSession: DeviceSession
+    private let stateLock = NSRecursiveLock()
     private var deviceCache = DeviceStatusCache()
-    private var writeReply: [String: Any]?
-    /// Installed PipeWire and WirePlumber versions do not change while the service runs, so they are
-    /// checked once: nil means not checked yet, `.some(nil)` checked without a problem. Not locked:
-    /// `inzone_dbus_serve` dispatches requests one at a time (see `ControlDispatcher`). Add a lock
-    /// before calling `state()` from more than one thread.
+    // Versions stay constant during a service run. A nested nil records a successful check.
     private var audioStackProblem: String??
 
     public init(
@@ -230,11 +254,16 @@ public final class LiveControlBackend: ControlBackend {
         self.runner = runner
         self.controller = ProfileController(paths: paths, runner: runner, logger: logger, dspDebugLog: dspDebugLog)
         self.offline = offline
+        self.deviceSession = DeviceSession { try InzoneDevice(home: paths.home, lockTimeout: $0) }
+    }
+
+    public func hasPendingState() -> Bool {
+        stateLock.withLock { !offline && deviceSession.takeChange() }
     }
 
     public func state() throws -> [String: Any] {
-        let confirmed = writeReply
-        writeReply = nil
+        stateLock.lock()
+        defer { stateLock.unlock() }
         let settings = SettingsStore(paths: paths)
         let profiles = try controller.availableProfiles().map { profile -> [String: Any] in
             // Older clients expect a numeric value even when the profile inherits its template.
@@ -295,11 +324,7 @@ public final class LiveControlBackend: ControlBackend {
             state["audio_error"] = "Audio access is disabled in offline mode."
             return state
         }
-        let snapshot = confirmed ?? deviceCache.poll {
-            let device = try InzoneDevice(home: paths.home, lockTimeout: 0)
-            defer { device.close() }
-            return try device.snapshot()
-        }
+        let snapshot = deviceCache.poll { try deviceSession.status() }
         state.merge(snapshot) { _, new in new }
         do {
             var levels = try InzoneDevice.hostLevels(runner: runner)
@@ -381,15 +406,12 @@ public final class LiveControlBackend: ControlBackend {
             guard let options = request.options else { throw ControlRequestError.invalid("Profile options are missing.") }
             return ["effect": try controller.changeOptions(request.first, updates: options).rawValue]
         case .setDeviceField:
-            let device: InzoneDevice
-            do { device = try InzoneDevice(home: paths.home) }
-            catch let busy as FileLock.Busy { throw busy }
-            catch { throw ControlOperationError.deviceUnavailable(error.localizedDescription) }
-            defer { device.close() }
-            writeReply = try deviceCache.writeAndRefresh(
-                write: { try device.setField(request.first, value: request.value) },
-                read: { try device.snapshot() }
-            )
+            try stateLock.withLock {
+                _ = try deviceCache.writeAndRefresh(
+                    write: { try deviceSession.setField(request.first, value: request.value) },
+                    read: { try deviceSession.status() }
+                )
+            }
         case .setPlaybackVolume:
             try controller.setPlaybackVolume(expectedSink: request.first, percent: request.value)
         case .setHostField:

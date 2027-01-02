@@ -38,9 +38,15 @@ The GUI keeps a session-bus subscription to `StateChanged`. It combines pending
 notifications into one refresh after local edits finish. Each call uses its own
 connection with a 90-second reply timeout. The five-second refresh also covers
 watcher changes and connection recovery.
-The service executes requests serially and releases the HID device between
-requests. Device writes wait up to five seconds for the
-device lock. Background reads never wait for the lock.
+The service serializes requests and owns one HID connection. It subscribes
+before reading a snapshot and ignores notifications at or below each event's
+readback revision. A missed notification triggers a fresh snapshot. USB
+disconnects invalidate cached status. Reconnect attempts back off from
+250 ms to 5 seconds. A confirmed wireless disconnect clears the fields while
+keeping the dongle connection available for reconnection. After a disconnect
+the next check is due within two seconds. Incomplete reads retry after two
+seconds and back off to the normal 15-second interval. If signal preparation
+fails, the service retries after one second without repeating a device write.
 
 ## Methods and notifications
 
@@ -88,8 +94,9 @@ must reference a regular file of at most 16 MiB. The service takes a bounded
 copy from offset zero without changing the sender's offset. Input seals are
 optional. The service returns Windows exports in sealed memory files.
 
-Both CLI names use the same service as the GUI. Clients still refresh periodically
-to observe hardware changes and automatic profile switching.
+Both CLI names use the same service as the GUI. Hardware changes also emit
+`StateChanged`. The independent automation watcher is visible through periodic
+`GetState` calls.
 
 ### Accepted values
 
@@ -112,7 +119,7 @@ to observe hardware changes and automatic profile switching.
 | Invalid arguments | `dev.zeroday0619.Error.InvalidRequest` |
 | Lock unavailable before a write | `dev.zeroday0619.Error.Busy` |
 | Device unavailable before a write | `dev.zeroday0619.Error.DeviceUnavailable` |
-| Successful write followed by a failed refresh | `dev.zeroday0619.Error.OutcomeUnknown`. Refresh before taking further action. |
+| Unconfirmed device write or failed refresh after a mutation | `dev.zeroday0619.Error.OutcomeUnknown`. Refresh before taking further action. |
 | Controller failure | `dev.zeroday0619.Error.OperationFailed` with the underlying diagnostic |
 | Malformed method signature | D-Bus rejects the request before dispatch |
 
@@ -132,6 +139,7 @@ previous state and display the diagnostic.
 | `playback_frame_choices` | Allowed numeric frame sizes. Each profile reports `template_playback_frames`, `playback_frames_inherited` and the resolved `options.playback_frames`. These per-profile values replace the global `default_playback_frames`. |
 | `presets` | Object mapping Sony preset identifiers to display names |
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
+| `device.incomplete_reports` | Optional list of report names that timed out. Only uninterrupted observations retain their last verified values and revisions. A disconnect or notification gap clears that history. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
 | `supports_playback_volume` | Whether the service distinguishes the active playback output from hardware volume controls. |
