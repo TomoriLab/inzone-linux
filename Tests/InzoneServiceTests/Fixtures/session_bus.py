@@ -131,6 +131,14 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
             )
             displayed = json.loads(diagnostics.read_text())["availableProfileCount"]
             assert displayed == len(state["profiles"]), f"The desktop displayed {displayed} profiles from the service."
+            # Both lines can be ready before the first read. Keep the writer open.
+            read_fd, write_fd = os.pipe()
+            try:
+                with os.fdopen(read_fd, "rb", buffering=0) as stream:
+                    os.write(write_fd, b"warning\nwaiting-for-cli\n")
+                    wait_for_marker(stream, b"waiting-for-cli", 1)
+            finally:
+                os.close(write_fd)
             # The probe refreshes once. Only a StateChanged notification can reveal the CLI edit.
             probe = Path(directory, "gui-probe")
             probe.mkdir()

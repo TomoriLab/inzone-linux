@@ -9,8 +9,37 @@ import sys
 import tempfile
 
 
+def check_gui(gui, environment, timeout=10):
+    # The Qt application may return zero even after QML calls Qt.exit with an error.
+    probe = dict(environment, QT_LOGGING_RULES="qml.debug=true", QT_FORCE_STDERR_LOGGING="1",
+                 QT_MESSAGE_PATTERN="%{message}")
+    try:
+        result = subprocess.run([str(gui)], env=probe, timeout=timeout, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as error:
+        detail = (error.stdout or b"").decode(errors="replace")
+        raise AssertionError(f"Desktop probe timed out after {timeout}s.\n{detail}") from error
+    if result.returncode or b"inzone-fixture-success" not in result.stdout.splitlines():
+        detail = result.stdout.decode(errors="replace")
+        raise AssertionError(f"Desktop probe failed with exit {result.returncode}.\n{detail}")
+
+
+def check_diagnostics(directory):
+    stub = directory / "failing-probe"
+    for case, command in [("missing", "exit 0"), ("failed", "exit 7"), ("timeout", "exec /bin/sleep 3")]:
+        stub.write_text(f"#!/bin/sh\necho diagnostic-{case} >&2\n{command}\n")
+        stub.chmod(0o755)
+        try:
+            check_gui(stub, {}, timeout=0.5)
+        except AssertionError as error:
+            assert f"diagnostic-{case}" in str(error), error
+        else:
+            raise AssertionError(f"Accepted {case} probe")
+
+
 with tempfile.TemporaryDirectory(prefix="inzone-installer-paths-") as temporary:
     prefix = Path(temporary)
+    check_diagnostics(prefix)
     directory = prefix / "bin"
     directory.mkdir()
     gui = directory / "inzone-gui"
@@ -49,7 +78,7 @@ Window {
             } else if (app.backend.setupStage === "confirm") {
                 app.backend.startSetup(TEST_INSTALLER, true)
             } else if (app.backend.setupStage === "done") {
-                Qt.quit()
+                console.log("inzone-fixture-success"); Qt.quit()
             } else if (app.backend.setupStage === "error") {
                 console.error(app.backend.setupDetail); Qt.exit(1)
             }
@@ -62,7 +91,7 @@ Window {
         calls.unlink(missing_ok=True)
         (directory / "Main.qml").write_text(template.replace("TEST_DIRECTORY", json.dumps(str(directory)))
                                            .replace("TEST_INSTALLER", json.dumps(selection)))
-        subprocess.run([str(gui)], env=environment, timeout=10, check=True)
+        check_gui(gui, environment)
         assert calls.read_text().splitlines() == expected + expected + ["--force"]
 
     # A private session with no activation files must offer an actionable installation step.
@@ -79,13 +108,11 @@ Window {
             if (app.backend.refreshing) return
             if (app.backend.connected || app.backend.errorMessage.indexOf("make install") < 0) {
                 console.error(app.backend.errorMessage); Qt.exit(1)
-            } else Qt.quit()
+            } else { console.log("inzone-fixture-success"); Qt.quit() }
         }
     }
 }""")
-    empty = str(prefix / "no-services")
-    subprocess.run(["dbus-run-session", "--", str(gui)], timeout=10, check=True,
-                   env=dict(environment, XDG_DATA_HOME=empty, XDG_DATA_DIRS=empty))
+    check_gui(gui, environment)
 
     repair = prefix / "libexec/inzone-linux/repair-system"
     repair.parent.mkdir(parents=True)
@@ -117,7 +144,7 @@ Window {
             if (stage !== RESULT || !app.backend.systemRepairDetail.includes(DETAIL)) {
                 console.error(stage, app.backend.systemRepairDetail); Qt.exit(2); return
             }
-            Qt.quit()
+            console.log("inzone-fixture-success"); Qt.quit()
         }
     }
 }"""
@@ -128,5 +155,5 @@ Window {
             (directory / "Main.qml").write_text(bridge.replace("CHECK_STAGE", json.dumps("required" if check else "idle"))
                                                .replace("RESULT", json.dumps(result)).replace("DETAIL", json.dumps(detail)))
             env = dict(environment, XDG_CURRENT_DESKTOP=desktop, CHECK_STATUS=str(check), AUTH_STATUS=str(auth))
-            subprocess.run([str(gui)], env=env, timeout=10, check=True)
+            check_gui(gui, env)
             assert calls.read_text().splitlines() == (["--check", "--request"] if check else ["--check"])

@@ -217,6 +217,8 @@ set(INZONE_GNOME_TEST_ENVIRONMENT "" CACHE STRING "Additional environment entrie
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     find_program(INZONE_DBUS_RUN_SESSION dbus-run-session REQUIRED)
+    set(INZONE_TEST_BUS "${INZONE_DBUS_RUN_SESSION}"
+        "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/private-session.conf" --)
     find_package(Qt6 6.10 REQUIRED COMPONENTS QuickTest Test)
     add_executable(inzone-gui-tests Tests/InzoneGUITests/InputMethodSetup.cpp)
     set_target_properties(inzone-gui-tests PROPERTIES
@@ -245,7 +247,7 @@ if(BUILD_TESTING)
         "XDG_DATA_HOME=${INZONE_TEST_HOME}/.local/share"
     )
     add_test(NAME inzone-gui-smoke
-        COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:inzone-gui>" --smoke-test)
+        COMMAND ${INZONE_TEST_BUS} "$<TARGET_FILE:inzone-gui>" --smoke-test)
     set_tests_properties(inzone-gui-smoke PROPERTIES
         ENVIRONMENT "${INZONE_QML_TEST_ENVIRONMENT}"
         TIMEOUT 15
@@ -253,7 +255,7 @@ if(BUILD_TESTING)
 
     add_test(NAME inzone-gui-path-launch
         COMMAND "${CMAKE_COMMAND}" -E env "PATH=$<TARGET_FILE_DIR:inzone-gui>:$ENV{PATH}"
-            "${INZONE_DBUS_RUN_SESSION}" -- inzone-gui --smoke-test)
+            ${INZONE_TEST_BUS} inzone-gui --smoke-test)
     set_tests_properties(inzone-gui-path-launch PROPERTIES
         ENVIRONMENT "${INZONE_QML_TEST_ENVIRONMENT}"
         WORKING_DIRECTORY "${INZONE_TEST_HOME}"
@@ -366,10 +368,10 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/packaging/debian/repair-system")
     endif()
     add_test(NAME inzone-gui-installer-paths
-        COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
+        COMMAND ${INZONE_TEST_BUS} "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneGUITests/installer_paths.py" "$<TARGET_FILE:inzone-gui>")
     add_test(NAME inzone-dbus-integration
-        COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "${Python3_EXECUTABLE}"
+        COMMAND ${INZONE_TEST_BUS} "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/session_bus.py"
             "${INZONE_SERVICE_BINARY}" "$<TARGET_FILE:InzoneDBusTestClient>" "$<TARGET_FILE:inzone-gui>")
     set_tests_properties(inzone-dbus-integration PROPERTIES TIMEOUT 30)
