@@ -50,7 +50,7 @@ Sony account and cloud functions are outside the project scope. Firmware support
   - `systemd` user service support
 - **Build Tools**:
   - Swift 6.3 or higher ([Official Swift Installation Guide](https://www.swift.org/install/linux/))
-  - `build-essential` (`make`, C compiler, and linker)
+  - `build-essential` (`make`, C++ compiler for Qt, and linker)
   - `ladspa-sdk` (LADSPA C headers)
 
 > **Note**: Neither the Swift toolchain nor .NET is required for daily operation after installation. CLI binaries are statically linked against the Swift standard library, and the DSP plugin is compiled using Embedded Swift for minimal, standalone execution.

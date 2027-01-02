@@ -1,7 +1,7 @@
 # Build Debian 13 packages
 
 Debian 13 ships Qt 6.8, while QtBridge requires Qt 6.10 or later. The Debian 13
-package therefore bundles Qt and compiles its C, C++, and Swift targets against
+package therefore bundles Qt and compiles its C++ and Swift targets against
 a Debian 13 amd64 sysroot. The compiler and QtBridge macro plugin run as the
 normal user on the host. The build does not use a container, chroot, or
 privileged project commands.
@@ -10,7 +10,7 @@ privileged project commands.
 
 The host needs CMake 3.29 or later, Ninja, Make, Git, Python 3.10 or later,
 `pkg-config`, `dpkg-dev`, `binutils`, `patchelf`, and a Swift toolchain containing
-Clang. Install `libwayland-bin` on the host to provide `wayland-scanner` on
+Clang. Qt discovery uses the host `wayland-scanner` from `libwayland-bin` on
 `PATH`. CMake searches the host for build tools, so a scanner in the target
 sysroot does not satisfy this requirement.
 

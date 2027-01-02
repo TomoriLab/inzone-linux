@@ -34,7 +34,7 @@ The desktop has been tested with Swift 6.3.3 and Qt 6.11.2 and 6.12.0.
 | --- | --- |
 | Swift | 6.3 |
 | Qt | 6.10, including Core and Gui private headers, Qt Quick Controls and Layouts, Qt Wayland Client, and its platform plugin |
-| Build tools | CMake 3.29, Ninja, pkg-config, and host `wayland-scanner` (`libwayland-bin` on Debian/Ubuntu) |
+| Build tools | CMake 3.29, Ninja, pkg-config, and Qt’s host `wayland-scanner` (`libwayland-bin` on Debian/Ubuntu) |
 | System libraries | libsystemd and Wayland client development headers |
 | Tests, enabled by default | Qt Quick Test, Qt Test, the QtTest QML module, Python 3, and `dbus-run-session` |
 

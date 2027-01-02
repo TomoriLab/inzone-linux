@@ -64,10 +64,8 @@ if(Qt6Core_VERSION VERSION_GREATER_EQUAL 6.12)
 endif()
 
 file(GLOB INZONE_BUS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Sources/InzoneBus/*.swift")
-function(inzone_add_bus target kind)
-    add_library(${target} ${kind} ${INZONE_BUS_SOURCES})
-    target_include_directories(${target} PUBLIC Sources/CInzoneDBus/include PRIVATE Sources/CSystemd)
-    target_link_libraries(${target} PUBLIC PkgConfig::SYSTEMD)
+function(inzone_add_embedded_library target kind)
+    add_library(${target} ${kind} ${ARGN})
     # The host already provides a Swift runtime. The transport needs no runtime of its own.
     target_compile_options(${target} PRIVATE -parse-as-library -O -whole-module-optimization
         -enable-experimental-feature Embedded -enforce-exclusivity=unchecked -Xllvm -link-embedded-runtime=false)
@@ -76,28 +74,39 @@ function(inzone_add_bus target kind)
     endif()
     set_target_properties(${target} PROPERTIES Swift_LANGUAGE_VERSION 6)
 endfunction()
+function(inzone_add_bus target kind)
+    inzone_add_embedded_library(${target} ${kind} ${INZONE_BUS_SOURCES})
+    target_include_directories(${target} PUBLIC Sources/CInzoneDBus/include PRIVATE Sources/CSystemd)
+    target_link_libraries(${target} PUBLIC PkgConfig::SYSTEMD)
+endfunction()
 inzone_add_bus(InzoneDBus STATIC)
 set_target_properties(InzoneDBus PROPERTIES OUTPUT_NAME InzoneBusEmbedded)
 
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
-find_program(INZONE_WAYLAND_SCANNER wayland-scanner REQUIRED)
+set(blur_definitions
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneGuiRuntime/protocols/ext-background-effect-v1.xml"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneGuiRuntime/protocols/kde-blur.xml")
+set(blur_bindings "${CMAKE_CURRENT_BINARY_DIR}/BlurProtocols.swift")
+add_custom_command(OUTPUT "${blur_bindings}"
+    COMMAND "${INZONE_SWIFT_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/wayland-protocols.swift"
+        "${blur_bindings}" ${blur_definitions}
+    DEPENDS scripts/wayland-protocols.swift ${blur_definitions}
+    COMMENT "Generating Embedded Swift Wayland protocol descriptions" VERBATIM)
+function(inzone_add_wayland target kind)
+    inzone_add_embedded_library(${target} ${kind} Sources/InzoneWayland/Blur.swift "${blur_bindings}")
+    target_include_directories(${target} PRIVATE Sources/CWayland)
+    target_link_libraries(${target} PUBLIC PkgConfig::WAYLAND_CLIENT)
+endfunction()
+inzone_add_wayland(InzoneWayland STATIC)
+
 add_library(InzoneGuiRuntime STATIC
     Sources/CInzoneGuiRuntime/InzoneGuiRuntime.cpp
     Sources/CInzoneGuiRuntime/WindowBlur.cpp)
-set_target_properties(InzoneGuiRuntime PROPERTIES AUTOMOC ON)
-foreach(protocol IN ITEMS ext-background-effect-v1 kde-blur)
-    set(definition "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneGuiRuntime/protocols/${protocol}.xml")
-    set(header "${CMAKE_CURRENT_BINARY_DIR}/${protocol}-client.h")
-    set(source "${CMAKE_CURRENT_BINARY_DIR}/${protocol}-protocol.c")
-    add_custom_command(OUTPUT "${header}" "${source}"
-        COMMAND "${INZONE_WAYLAND_SCANNER}" client-header "${definition}" "${header}"
-        COMMAND "${INZONE_WAYLAND_SCANNER}" private-code "${definition}" "${source}"
-        DEPENDS "${definition}" VERBATIM)
-    target_sources(InzoneGuiRuntime PRIVATE "${header}" "${source}")
-endforeach()
-target_include_directories(InzoneGuiRuntime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+set_target_properties(InzoneGuiRuntime PROPERTIES AUTOMOC ON OUTPUT_NAME InzoneQtRuntime)
 target_include_directories(InzoneGuiRuntime PUBLIC Sources/CInzoneGuiRuntime/include)
 target_compile_definitions(InzoneGuiRuntime PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
+# CMake 3.30 infers a nonexistent Swift module if the C++ archive links
+# a Swift library. Link the embedded bindings at the executable boundary.
 target_link_libraries(InzoneGuiRuntime PRIVATE Qt6::GuiPrivate Qt6::Quick PkgConfig::WAYLAND_CLIENT)
 qt_add_resources(InzoneGuiRuntime inzone_icons
     PREFIX "/inzone"
@@ -107,7 +116,7 @@ qt_add_resources(InzoneGuiRuntime inzone_icons
 
 add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift
     Sources/InzoneGUI/DesktopSystemRepair.swift Sources/InzoneToolsCore/SetupDirectories.swift)
-target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime)
+target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime InzoneWayland)
 target_compile_options(inzone-gui PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
 set_target_properties(inzone-gui PROPERTIES
     Swift_LANGUAGE_VERSION 6
@@ -216,10 +225,15 @@ if(BUILD_TESTING)
     )
     target_compile_definitions(inzone-gui-tests PRIVATE INZONE_APPLICATION_VERSION="${PROJECT_VERSION}")
     target_include_directories(inzone-gui-tests PRIVATE Sources/CInzoneGuiRuntime)
-    target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
+    target_link_libraries(inzone-gui-tests PRIVATE InzoneGuiRuntime InzoneWayland Qt6::QuickTest Qt6::Test Qt6::Quick Qt6::Qml Qt6::Gui)
 
     # Exercise the same Embedded Swift transport through its exported ABI.
     inzone_add_bus(InzoneDBusTestClient SHARED)
+    inzone_add_wayland(InzoneWaylandTestClient SHARED)
+    add_test(NAME inzone-blur-protocols
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneWaylandTests/blur_protocols.py"
+            "$<TARGET_FILE:InzoneWaylandTestClient>")
+    set_tests_properties(inzone-blur-protocols PROPERTIES TIMEOUT 10)
 
     set(INZONE_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/test-home")
     file(MAKE_DIRECTORY "${INZONE_TEST_HOME}")
