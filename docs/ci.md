@@ -104,7 +104,7 @@ checked-out commit's timestamp.
 | Debian keys | `scripts/ci/prepare-debian-keyring.sh` checks the archive, security, and stable-release keys against pinned primary fingerprints and creates a dedicated keyring. |
 | Debian sysroot | `scripts/prepare-debian.py` uses APT to verify archive metadata, then extracts the selected packages without running their maintainer scripts. |
 | Qt | SDK archives must match the SHA-256 values in `packaging/debian/qt-sdk-6.11.2.json`. |
-| Source dependencies | QtBridge is pinned in `CMakeLists.txt`. SwiftPM uses the checked-in `Package.resolved`. Downloaded checkouts retain Git metadata for the corresponding source archive. |
+| Source dependencies | QtBridge is pinned in `CMakeLists.txt`. The command-line tools and service have no external SwiftPM dependencies. Downloaded checkouts retain Git metadata for the corresponding source archive. |
 | GitHub actions | Actions use full commit IDs. Workflow permissions are limited to `contents: read`, and checkout credentials are not persisted. |
 
 The workflow does not download Sony assets or firmware.

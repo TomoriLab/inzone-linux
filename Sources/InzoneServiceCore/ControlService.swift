@@ -171,7 +171,7 @@ public final class LiveControlBackend: ControlBackend {
             return state
         }
         do {
-            // Releasing the device after each request preserves direct CLI and TUI access.
+            // Releasing the device after each request preserves direct CLI access.
             let device = try InzoneDevice(home: paths.home)
             defer { device.close() }
             state["device"] = try device.snapshot()

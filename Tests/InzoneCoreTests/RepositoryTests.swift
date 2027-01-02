@@ -15,7 +15,7 @@ final class RepositoryTests: XCTestCase {
         let included = ["docs/reverse-engineering.md", "analysis/README.md", "analysis/pipewire-sfx-results.json",
                         "evidence/installer.json", "Sources/InzoneCore/Filters.swift", "Tests/InzoneCoreTests/FilterTests.swift",
                         "Sources/InzoneDSP/Plugin.swift", "native/exports.map", "Sources/CLADSPA/module.modulemap",
-                        "Package.swift", "Package.resolved", "Vendor/swift-terminal/Sources/Terminal/Terminal.swift",
+                        "Package.swift", "Sources/InzoneCLI/InzoneCLI.swift",
                         "stale.py", "stale.pyc", "pyproject.toml", "uv.lock"]
         let excluded = ["downloads/installer.exe", "analysis/decompiled/Example.cs", "analysis/new-unreviewed-report.json",
                         "analysis/virtualizer.asm", "analysis/payload/control.yaml", "assets/sony-eq-tables.json", "assets/FL.wav",

@@ -496,15 +496,20 @@ final class CommandLineTests: XCTestCase {
         }
     }
 
-    func testRestoreArgumentValidationAndNoninteractiveTerminalGuard() throws {
+    func testRestoreArgumentValidationAndRetiredTerminal() throws {
         try withFixture { fixture in
             try fixture.command(["restore"])
             XCTAssertEqual(try fixture.command(["--status"]).output.trimmingCharacters(in: .whitespacesAndNewlines), "original")
             for arguments in [["unknown"], ["--status", "extra"], ["--set"], ["--auto-bind", "app"]] {
                 try fixture.command(arguments, success: false)
             }
+            let help = try fixture.command(["--help"]).output
+            XCTAssertEqual(try fixture.command([]).output, help)
+            XCTAssertFalse(help.contains("--tui"))
             let terminal = try fixture.command(["--tui"], success: false)
-            XCTAssertTrue(terminal.error.contains("requires an interactive terminal"))
+            XCTAssertTrue(terminal.error.contains("removed"))
+            XCTAssertTrue(terminal.error.contains("--gui"))
+            XCTAssertTrue(terminal.error.contains("--help"))
         }
     }
 }

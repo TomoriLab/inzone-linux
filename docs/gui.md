@@ -50,7 +50,7 @@ make gui-test SWIFT=/path/to/swift/toolchain/usr/bin/swift
 make gui-install SWIFT=/path/to/swift/toolchain/usr/bin/swift
 ```
 
-The desktop uses CMake; the CLI, TUI, and service use Swift Package Manager.
+The desktop uses CMake; the CLI and service use Swift Package Manager.
 CMake fetches Qt Bridge `0.2.0-beta` at commit
 `407714006dd21107b70db6547ce75e43df0c8a75`. The pin keeps the build on a known
 revision of the preview API. On Qt 6.12 and later, the build adapts the pinned
@@ -149,9 +149,7 @@ entry identifies the component, version, license, and source address. Select
 Source buttons open the component's website in the default browser.
 
 The [MIT license](../LICENSE) applies to the project's original source code.
-Dependencies retain their own license terms. The pinned `swift-terminal` 0.0.2
-[source snapshot](../Vendor/swift-terminal/UPSTREAM.md) contains no license
-declaration, so the list marks its license as unavailable.
+Dependencies retain their own license terms.
 
 ### Presentation and accessibility
 
@@ -193,7 +191,7 @@ because Qt Bridge's Linux event loop does not run Swift's main dispatch queue.
 Background reads do not block editing.
 
 The service opens and closes the HID device for each request. Releasing the
-exclusive device lock between requests preserves CLI and TUI access. Device and
+exclusive device lock between requests preserves CLI access. Device and
 audio errors are separate from saved profile data, so profiles remain available
 when the headset is absent.
 

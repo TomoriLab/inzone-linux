@@ -33,7 +33,7 @@ Direct hardware control over the INZONE H9 II wireless transceiver (VID `054C`, 
 
 | Control Item | CLI Identifier | Status | Range & Values | Description |
 |---|---|:---:|---|---|
-| **Headset edition** | `device_name` in `--device-status` | GET/notification | INZONE H9 II or INZONE H9 II FNATIC Edition | Reads the Event 2 model report. The terminal and desktop show the edition when connected. |
+| **Headset edition** | `device_name` in `--device-status` | GET/notification | INZONE H9 II or INZONE H9 II FNATIC Edition | Reads the Event 2 model report. The CLI and desktop show the edition when connected. |
 | **Noise Control (ANC)** | `anc` | Supported | `0`: Off, `1`: Noise Canceling (NC), `2`: Ambient Sound | Directly updates headset hardware register |
 | **Ambient Sound Level** | `ambient_level` | Supported | `1` to `20` (20 steps) | Controls microphone passthrough level while Ambient mode is active |
 | **Voice Focus Mode** | `voice_focus` | Supported | `0`: Off, `1`: On | Passes human vocal frequencies while suppressing ambient noise; changed while Ambient mode is active |
@@ -50,8 +50,7 @@ Direct hardware control over the INZONE H9 II wireless transceiver (VID `054C`, 
 | **Notification Tones & Guidance** | `guidance` | Supported | `0`: Off, `1`: On | Enables or disables operation beeps and voice guidance |
 | **Battery Status Query** | - | Supported | `0%` to `100%` (including charging state) | Live status readout (`--device-status`) |
 | **Installed Firmware Version Query** | - | GET-only | Reads Event 3 and formats headset and transceiver versions; no latest-version comparison | `--device-status`; codec and transport tests |
-| **Asynchronous Status** | - | Supported | Reassembles bounded multipart `NTFY_ACTIVE` (`0xA0`) reports and publishes typed notifications with snapshot watermarks | `DeviceTests.swift`, `DeviceStatusTests.swift` |
-| **Mic Loopback Test** | - | Supported | Real-time local loopback (up to 30 seconds, pure memory queue) | Easy auditioning via TUI key `T` |
+| **Asynchronous Status** | - | Supported | Reassembles bounded multipart `NTFY_ACTIVE` (`0xA0`) reports and publishes typed notifications with snapshot watermarks | `DeviceTests.swift` |
 
 The Hub's shared protocol enum also contains Event 98 (Bluetooth sound quality)
 and Event 130 (LED setting). Its H9 II capability/visibility path hides those
@@ -91,7 +90,6 @@ generic controls, so they are not part of the H9 II feature matrix above.
 
 | Tool | Implementation | Purpose & Capabilities |
 |---|---|---|
-| **Terminal UI (TUI)** | SwiftTUI Interface | Arrow-key profile switching, 10-band EQ editor, hardware control dialog, personalization import, and mic loopback test |
 | **CLI Controller** | `inzone-profile` | Profile CRUD, DSP settings, Windows collection exchange, personalization lifecycle, device status/control, and automation commands |
 | **Asset Extraction Tool** | `inzone-tools fetch / assets` | Installer SHA-256 verification, MSI/CAB static extraction, managed metadata and IL reading (optional ILSpy decompilation for review), reverse-engineering inventory generation, and audio coefficient generation |
 | **Diagnostics & Verification** | `inzone-tools diagnose-*` | PipeWire impulse response measurements, LADSPA numerical accuracy verification, and session routing diagnostics |

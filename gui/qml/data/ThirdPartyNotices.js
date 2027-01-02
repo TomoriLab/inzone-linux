@@ -2,10 +2,10 @@
 
 // This catalog records direct dependencies and selected transitive, runtime, and build dependencies.
 // It is not a complete software bill of materials or a statement of license compliance.
-// Source provenance comes from CMakeLists.txt, Package.resolved, Vendor/swift-terminal/UPSTREAM.md,
+// Source provenance comes from CMakeLists.txt,
 // packaging/licenses/*/manifest.json, the pinned QtBridge/SwiftSyntax checkouts, and Debian notices.
 // Update versions, revisions, URLs, and verbatim texts when those pins or packaging baselines change.
-// Recheck per-file QtBridge terms and the missing swift-terminal grant instead of inferring a license.
+// Recheck per-file QtBridge terms instead of inferring a license.
 // System notice snapshots identify their source package and date; system versions are not pinned.
 // Shared original texts preserve their complete contents while avoiding duplicate license literals.
 
@@ -3265,59 +3265,6 @@ var icuQtLicense = [
     "written prior permission.  M.I.T. makes no representations about the",
     "suitability of this software for any purpose.  It is provided \"as is\"",
     "without express or implied warranty.",
-    ""
-].join("\n");
-
-var terminalswifttui = [
-    "This is free and unencumbered software released into the public domain.",
-    "",
-    "Anyone is free to copy, modify, publish, use, compile, sell, or",
-    "distribute this software, either in source code form or as a compiled",
-    "binary, for any purpose, commercial or non-commercial, and by any",
-    "means.",
-    "",
-    "In jurisdictions that recognize copyright laws, the author or authors",
-    "of this software dedicate any and all copyright interest in the",
-    "software to the public domain. We make this dedication for the benefit",
-    "of the public at large and to the detriment of our heirs and",
-    "successors. We intend this dedication to be an overt act of",
-    "relinquishment in perpetuity of all present and future rights to this",
-    "software under copyright law.",
-    "",
-    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,",
-    "EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF",
-    "MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.",
-    "IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR",
-    "OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,",
-    "ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR",
-    "OTHER DEALINGS IN THE SOFTWARE.",
-    "",
-    "For more information, please refer to <https://unlicense.org/>",
-    ""
-].join("\n");
-
-var terminalProvenance = [
-    "# Upstream source",
-    "",
-    "This directory contains the `Terminal` sources from",
-    "[minacle/swift-terminal 0.0.2](https://github.com/minacle/swift-terminal/tree/645d429e6158d226c4b82f8ca5bf91c2a9e9c4b1),",
-    "commit `645d429e6158d226c4b82f8ca5bf91c2a9e9c4b1`.",
-    "SwiftTUI 0.12.0 requires this package version.",
-    "",
-    "The local change imports Darwin/Glibc before System/SystemPackage in",
-    "`Terminal+size.swift`. Swift 6.3.3 on Linux otherwise attributes `winsize`",
-    "members to the transitive CSystem module and rejects their use under",
-    "`MemberImportVisibility`. The source order change retains all upstream",
-    "compiler checks and avoids importing a private transitive module.",
-    "",
-    "SwiftPM 6.3.3 emits a dependency identity warning for the local override of",
-    "the transitive remote package. Both products build with this override.",
-    "When upstream SwiftTUI adopts a terminal release containing the fix,",
-    "remove the local override and this snapshot together.",
-    "",
-    "The package manifest omits the upstream test target because its tests are",
-    "not included in this source snapshot. INZONE terminal tests exercise the",
-    "resulting terminal dimensions, rendering, and keyboard input.",
     ""
 ].join("\n");
 
@@ -6682,76 +6629,6 @@ var components = [
         notice: [
             "This ICU version is part of the pinned Qt SDK used for bundled Debian packages. System Qt builds can use a different ICU package. The original Unicode license and all notices in the pinned ICU license file follow.\n\nRevision: 680f521746a3bd6a86f25f25ee50a62d88b489cf",
             icuQtLicense
-        ].join("\n\n")
-    },
-    {
-        id: "swift-tui",
-        name: "SwiftTUI",
-        version: "0.12.0",
-        category: "Terminal",
-        purpose: "Declarative terminal interface used by the TUI.",
-        license: "Unlicense",
-        sourceUrl: "https://github.com/minacle/swift-tui",
-        licenseUrl: "https://github.com/minacle/swift-tui/blob/0561e53263a82724f97f9c3fe860217268e0b5ce/UNLICENSE",
-        notice: [
-            "Direct SwiftPM dependency.\n\nPinned by Package.resolved at revision 0561e53263a82724f97f9c3fe860217268e0b5ce.",
-            terminalswifttui
-        ].join("\n\n")
-    },
-    {
-        id: "swift-termios",
-        name: "SwiftTermios",
-        version: "1.0.0",
-        category: "Terminal",
-        purpose: "Terminal attributes used by SwiftTUI.",
-        license: "Unlicense",
-        sourceUrl: "https://github.com/minacle/swift-termios",
-        licenseUrl: "https://github.com/minacle/swift-termios/blob/ea47a4863d918fb6acfc9ab285344a8185045d80/UNLICENSE",
-        notice: [
-            "Transitive dependency through SwiftTUI.\n\nPinned by Package.resolved at revision ea47a4863d918fb6acfc9ab285344a8185045d80.",
-            terminalswifttui
-        ].join("\n\n")
-    },
-    {
-        id: "swift-numerics",
-        name: "Swift Numerics",
-        version: "1.1.1",
-        category: "Terminal",
-        purpose: "Numeric support used by swift-terminal.",
-        license: "Apache-2.0 WITH Swift-exception",
-        sourceUrl: "https://github.com/apple/swift-numerics",
-        licenseUrl: "https://github.com/apple/swift-numerics/blob/0c0290ff6b24942dadb83a929ffaaa1481df04a2/LICENSE.txt",
-        notice: [
-            "Transitive dependency through swift-terminal.\n\nPinned by Package.resolved at revision 0c0290ff6b24942dadb83a929ffaaa1481df04a2.",
-            swiftswiftLICENSEtxt
-        ].join("\n\n")
-    },
-    {
-        id: "swift-system",
-        name: "Swift System",
-        version: "1.7.4",
-        category: "Terminal",
-        purpose: "System interfaces used by the terminal libraries.",
-        license: "Apache-2.0 WITH Swift-exception",
-        sourceUrl: "https://github.com/apple/swift-system",
-        licenseUrl: "https://github.com/apple/swift-system/blob/b5544ba79a70a0cb3563e75bf26dc198d6b40ed3/LICENSE.txt",
-        notice: [
-            "Transitive dependency through swift-terminal and swift-termios.\n\nPinned by Package.resolved at revision b5544ba79a70a0cb3563e75bf26dc198d6b40ed3.",
-            swiftswiftfoundationLICENSEmd
-        ].join("\n\n")
-    },
-    {
-        id: "swift-terminal",
-        name: "Swift Terminal",
-        version: "0.0.2 + local patches",
-        category: "Terminal",
-        purpose: "Vendored terminal input, dimensions, and rendering support.",
-        license: "Unavailable; verification required",
-        sourceUrl: "https://github.com/minacle/swift-terminal",
-        licenseUrl: "",
-        notice: [
-            "Verification required: no LICENSE, UNLICENSE, NOTICE, or source license grant was found in the pinned upstream revision or vendored snapshot.\n\nPinned upstream revision: 645d429e6158d226c4b82f8ca5bf91c2a9e9c4b1. A license grant must not be inferred from the licenses of related packages. The following project provenance record describes the source and local changes; it is not a third-party license.",
-            terminalProvenance
         ].join("\n\n")
     },
     {
