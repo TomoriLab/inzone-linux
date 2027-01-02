@@ -89,15 +89,24 @@ ApplicationWindow {
         return (state.device_fields || []).filter(function(field) { return names.indexOf(field.name) >= 0; });
     }
     function openProfileDialog(rename) {
+        if (!selectedProfile || (rename && selectedProfile.built_in)) return;
+        profileDialog.targetId = selectedProfile.id;
         profileDialog.rename = rename;
         profileNameField.text = rename && selectedProfile ? selectedProfile.name : "";
         profileDialog.open();
         profileNameField.forceActiveFocus();
     }
+    function hasProfile(identifier) {
+        return profiles.some(function(profile) { return profile.id === identifier; });
+    }
     function synchronizeSelection() {
         var entries = state.profiles || [];
-        if (!entries.some(function(profile) { return profile.id === selectedProfileId; })) {
-            selectedProfileId = window.state.active_profile || (entries.length ? entries[0].id : "");
+        if (profileDialog.visible && !hasProfile(profileDialog.targetId)) profileDialog.reject();
+        if (deleteDialog.visible && !hasProfile(deleteDialog.targetId)) deleteDialog.reject();
+        if (!hasProfile(selectedProfileId)) {
+            var active = window.state.active_profile;
+            selectedProfileId = hasProfile(active)
+                    ? active : (entries.length ? entries[0].id : "");
         }
     }
     function revealFocusedControl() {
@@ -332,6 +341,7 @@ ApplicationWindow {
         background: Rectangle { radius: 12; color: theme.surface; border.color: theme.controlBorder }
         objectName: "profileDialog"
         property bool rename: false
+        property string targetId: ""
         parent: dialogArea
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 32)
@@ -344,7 +354,10 @@ ApplicationWindow {
         }
         onAccepted: {
             Qt.inputMethod.commit();
-            window.invoke(rename ? "RenameProfile" : "CreateProfile", rename ? window.selectedProfileId : profileNameField.text.trim(), rename ? profileNameField.text.trim() : window.selectedProfileId, 0);
+            if (!window.hasProfile(targetId)) return;
+            var name = profileNameField.text.trim();
+            if (rename) window.invoke("RenameProfile", targetId, name, 0);
+            else window.invoke("CreateProfile", name, targetId, 0);
         }
         ColumnLayout {
             anchors.fill: parent
@@ -353,11 +366,12 @@ ApplicationWindow {
             TextField { id: profileNameField; objectName: "profileNameField"; Layout.fillWidth: true; maximumLength: 80; selectByMouse: true; Accessible.name: "Profile name"
                 Keys.onReturnPressed: function(event) { event.accepted = inputMethodComposing; }
                 Keys.onEnterPressed: function(event) { event.accepted = inputMethodComposing; } }
-            Label { textFormat: Text.PlainText; visible: !profileDialog.rename; text: "Based on " + window.profileName(window.selectedProfileId); color: theme.secondaryText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { textFormat: Text.PlainText; visible: !profileDialog.rename; text: "Based on " + window.profileName(profileDialog.targetId); color: theme.secondaryText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         }
     }
     Dialog {
         id: deleteDialog
+        property string targetId: ""
         background: Rectangle { radius: 12; color: theme.surface; border.color: theme.controlBorder }
         objectName: "deleteProfileDialog"
         parent: dialogArea
@@ -366,8 +380,14 @@ ApplicationWindow {
         title: "Delete profile"
         modal: true
         standardButtons: Dialog.Yes | Dialog.Cancel
-        onAccepted: window.invoke("DeleteProfile", selectedProfileId, "", 0)
-        contentItem: Label { textFormat: Text.PlainText; text: "Delete “" + window.profileName(window.selectedProfileId) + "”? This removes its saved settings."; wrapMode: Text.WordWrap }
+        onAccepted: {
+            if (window.hasProfile(targetId)) window.invoke("DeleteProfile", targetId, "", 0);
+        }
+        contentItem: Label { textFormat: Text.PlainText; text: "Delete “" + window.profileName(deleteDialog.targetId) + "”? This removes its saved settings."; wrapMode: Text.WordWrap }
     }
-    function confirmDeleteProfile() { deleteDialog.open(); }
+    function confirmDeleteProfile() {
+        if (!selectedProfile || selectedProfile.built_in) return;
+        deleteDialog.targetId = selectedProfile.id;
+        deleteDialog.open();
+    }
 }
