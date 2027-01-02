@@ -25,9 +25,20 @@ private let embeddedSearchPath: [String] = {
     return ["-I", directory.path]
 }()
 
+private let commandSettings: [SwiftSetting] = [
+    .enableExperimentalFeature("Embedded"),
+    .unsafeFlags(["-parse-as-library", "-whole-module-optimization", "-O", "-no-static-stdlib",
+                  "-Xfrontend", "-function-sections"] + embeddedSearchPath),
+]
+private let commandLink: [LinkerSetting] = [
+    .linkedLibrary("systemd"),
+    .unsafeFlags(["-enable-experimental-feature", "Embedded", "-no-static-stdlib", "-Xlinker", "--gc-sections"]),
+]
+
 let package = Package(
     name: "inzone-linux",
     products: [
+        .executable(name: "inzonectl", targets: ["InzoneCtl"]),
         .executable(name: "inzone-profile", targets: ["InzoneCLI"]),
         .executable(name: "inzone-tools", targets: ["InzoneTools"]),
         .executable(name: "inzone-service", targets: ["InzoneService"]),
@@ -48,6 +59,11 @@ let package = Package(
             ],
             linkerSettings: [.linkedLibrary("systemd")]
         ),
+        .systemLibrary(name: "CCommandSystem"),
+        .target(name: "InzoneCommands", dependencies: ["CInzoneDBus", "CCommandSystem", "InzoneBus"],
+                swiftSettings: commandSettings),
+        .executableTarget(name: "InzoneCtl", dependencies: ["InzoneCommands"],
+                          swiftSettings: commandSettings, linkerSettings: commandLink),
         .target(name: "InzoneServiceCore", dependencies: ["InzoneCore"]),
         .executableTarget(name: "InzoneService", dependencies: ["InzoneCore", "InzoneServiceCore", "CInzoneDBus", "InzoneBus"]),
         .testTarget(name: "InzoneServiceTests", dependencies: ["InzoneServiceCore", "InzoneCore", "CInzoneDBus", "InzoneBus"], resources: [.copy("Fixtures")]),

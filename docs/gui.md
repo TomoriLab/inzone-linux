@@ -74,6 +74,7 @@ sd-bus library.
 | --- | --- |
 | `bin/inzone-gui` | Swift Qt desktop executable |
 | `bin/inzone-service` | Swift D-Bus service |
+| `bin/inzonectl` | Embedded Swift D-Bus command-line client |
 | `bin/inzone-tools`, `bin/inzone-profile` | User setup and profile commands |
 | `share/inzone-linux/setup/` | Configuration templates, installer hashes and DSP plugin |
 | `share/inzone-linux/gui/` | QML screens and components |
@@ -88,7 +89,7 @@ Run `make install` before `make gui-install` after a source update.
 The desktop target checks the installed executables, both activation
 files and the interface version in `configs/control-api-version`.
 Update this version when the desktop requires a newer base installation.
-Use `SWIFT_BINARY`, `SWIFT_TOOLS_BINARY` and `SWIFT_SERVICE_BINARY` for
+Use `SWIFT_BINARY`, `SWIFT_CTL_BINARY`, `SWIFT_TOOLS_BINARY` and `SWIFT_SERVICE_BINARY` for
 executables in different build directories.
 
 When changing from a source installation to Debian, run the packaged

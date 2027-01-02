@@ -31,7 +31,7 @@ Sony account and cloud functions are outside the project scope. Firmware support
   - Automatically switches to surround/FPS profiles when games launch (supporting native Linux, Steam, Proton, and Wine binaries) and switches to voice mode when Discord launches, restoring the previous profile when exited.
 - **Swift Desktop & CLI**
   - Qt Quick desktop interface with Fluent 2 styling and a Swift backend connected over the session D-Bus. Profiles, equalizer, microphone, headset settings, and application rules share the existing validated control layer.
-  - The CLI supports scripting, hotkeys, and window manager integration.
+  - `inzonectl` shares the desktop service over the session bus. It supports scripting, hotkeys and window manager integration.
 - **Windows Profile & Personalized HRTF Interoperability**
   - Import and export individual entries or complete Windows-compatible `SoundProfile.json` collections. The Linux collection path preserves known fields, ordering, identifiers, routing templates, and retained extension fields subject to validation limits.
   - Import mobile ear-measurement personalization files (`personalized_hrtf.hki`, `YY2987.ba`) through an atomic activate-or-rollback lifecycle.
@@ -193,6 +193,21 @@ and requires no system-bus service.
 ---
 
 ## CLI Command Reference
+
+Use `inzonectl` in the same desktop session as the GUI. It calls the service
+over D-Bus and never opens the headset directly.
+
+```sh
+inzonectl status
+inzonectl profile list
+inzonectl profile activate music
+inzonectl profile set music playback_frames null
+inzonectl --json device status
+```
+
+See the [command reference](docs/inzonectl.md) for file transfers, automation
+and the JSON error contract.
+
 
 Run `inzone-profile` without arguments for help. The terminal interface has
 been removed. Use `inzone-profile --gui` to open the desktop interface.

@@ -131,12 +131,13 @@ if(INZONE_DEBIAN_PACKAGE)
 endif()
 find_program(INZONE_MAKE make REQUIRED)
 set(INZONE_NATIVE_MAKE_ARGUMENTS "" CACHE STRING "Additional native DSP make arguments")
+set(INZONE_CTL_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzonectl")
 set(INZONE_PROFILE_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-profile")
 set(INZONE_TOOLS_BINARY "${INZONE_SWIFTPM_SCRATCH_PATH}/release/inzone-tools")
 file(GLOB_RECURSE INZONE_COMMAND_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Sources/*.swift"
     "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CInzoneDBus/*" "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CSystemd/*"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CLADSPA/*")
-add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CCommandSystem/*" "${CMAKE_CURRENT_SOURCE_DIR}/Sources/CLADSPA/*")
+add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_CTL_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}"
     COMMAND "${CMAKE_COMMAND}" -E env
         --unset=CC --unset=CXX --unset=LD --unset=AR --unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS
         "SWIFTC=${CMAKE_Swift_COMPILER}" "${INZONE_SWIFT_EXECUTABLE}" build --package-path "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -145,7 +146,7 @@ add_custom_command(OUTPUT "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" 
     DEPENDS ${INZONE_COMMAND_SOURCES} Package.swift
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the CLI, D-Bus service and desktop setup utility" VERBATIM)
-add_custom_target(inzone-service ALL DEPENDS "${INZONE_SERVICE_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}")
+add_custom_target(inzone-service ALL DEPENDS "${INZONE_SERVICE_BINARY}" "${INZONE_CTL_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}")
 
 set(INZONE_DSP_BINARY "${CMAKE_BINARY_DIR}/native/inzone_dsp.so")
 file(GLOB INZONE_DSP_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Sources/InzoneDSP/*.swift")
@@ -164,7 +165,7 @@ set(setup_resources "${CMAKE_INSTALL_DATADIR}/inzone-linux/setup")
 set(build_setup "${CMAKE_CURRENT_BINARY_DIR}/share/inzone-linux/setup")
 add_custom_target(inzone-gui-setup
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/bin" "${build_setup}/native" "${build_setup}/evidence"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" "${CMAKE_BINARY_DIR}/bin/"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INZONE_CTL_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" "${CMAKE_BINARY_DIR}/bin/"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${INZONE_DSP_BINARY}" "${build_setup}/native/"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/evidence/installer.json" "${build_setup}/evidence/"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/README.md" "${build_setup}/"
@@ -179,7 +180,7 @@ install(FILES gui/dev.zeroday0619.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/
 install(FILES gui/dev.zeroday0619.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 
 if(INZONE_DEBIAN_PACKAGE)
-    install(PROGRAMS "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(PROGRAMS "${INZONE_CTL_BINARY}" "${INZONE_PROFILE_BINARY}" "${INZONE_TOOLS_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
     install(DIRECTORY configs/ DESTINATION "${setup_resources}/configs")
     install(DIRECTORY docs/ DESTINATION "${setup_resources}/docs")
     install(FILES README.md DESTINATION "${setup_resources}")
@@ -358,6 +359,10 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/session_bus.py"
             "${INZONE_SERVICE_BINARY}" "$<TARGET_FILE:InzoneDBusTestClient>" "$<TARGET_FILE:inzone-gui>")
     set_tests_properties(inzone-dbus-integration PROPERTIES TIMEOUT 30)
+    add_test(NAME inzonectl-session
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/cli_session.py"
+            "${INZONE_SERVICE_BINARY}" "${INZONE_CTL_BINARY}")
+    set_tests_properties(inzonectl-session PROPERTIES TIMEOUT 45)
 endif()
 
 if(INZONE_DEBIAN_PACKAGE)

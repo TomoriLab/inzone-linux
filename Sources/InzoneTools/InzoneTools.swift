@@ -39,10 +39,10 @@ struct InzoneToolsCommand {
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
       --home DIRECTORY --binary FILE --payload DIRECTORY
-      --tools-binary FILE --service-binary FILE
+      --tools-binary FILE --service-binary FILE --ctl-binary FILE
     install             Install application files and configuration for the current user
       --home DIRECTORY --binary FILE --payload DIRECTORY --expected-plugin-sha256 SHA256
-      --tools-binary FILE --service-binary FILE
+      --tools-binary FILE --service-binary FILE --ctl-binary FILE
     install-system      Install the udev rule and system LADSPA plugin
       --staging-root DIRECTORY | --plugin-procfd PROC_FD --udev-rule-procfd PROC_FD
       --expected-plugin-sha256 SHA256 --expected-udev-rule-sha256 SHA256
@@ -168,7 +168,7 @@ struct InzoneToolsCommand {
                 print("Warning: " + problem)
             }
         case "install-all":
-            try options.validate(values: ["repository", "home", "binary", "payload", "tools-binary", "service-binary"])
+            try options.validate(values: ["repository", "home", "binary", "payload", "tools-binary", "service-binary", "ctl-binary"])
             let output = try InstallCoordinator(options: InstallCoordinatorOptions(
                 repository: repository,
                 home: paths.home,
@@ -183,7 +183,7 @@ struct InzoneToolsCommand {
             print("In the desktop user session, reconnect the USB dongle and run: inzone-profile surround")
             print(output, terminator: "")
         case "install":
-            try options.validate(values: ["repository", "home", "binary", "payload", "expected-plugin-sha256", "tools-binary", "service-binary"])
+            try options.validate(values: ["repository", "home", "binary", "payload", "expected-plugin-sha256", "tools-binary", "service-binary", "ctl-binary"])
             guard let expectedPluginSHA256 = options.values["expected-plugin-sha256"] else {
                 throw InzoneError.message("install requires --expected-plugin-sha256 from plugin-digest.")
             }
@@ -291,6 +291,7 @@ struct ToolArguments {
     var values: [String: String] = [:]
     var companionBinaries: [String: URL] {
         var paths: [String: URL] = [:]
+        paths["inzonectl"] = url("ctl-binary")
         paths["inzone-tools"] = url("tools-binary")
         paths["inzone-service"] = url("service-binary")
         return paths

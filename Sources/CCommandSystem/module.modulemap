@@ -1,0 +1,5 @@
+module CCommandSystem [system] {
+    header "CommandSystem.h"
+    link "systemd"
+    export *
+}

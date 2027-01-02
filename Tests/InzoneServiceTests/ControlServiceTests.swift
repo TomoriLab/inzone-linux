@@ -279,6 +279,18 @@ final class ControlServiceTests: XCTestCase {
         try run(["dbus-run-session", "--", "python3", script.path, binary.path, library.path])
     }
 
+    func testEmbeddedCommandLineClient() throws {
+        let bin = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        let script = try XCTUnwrap(Bundle.module.url(forResource: "cli_session", withExtension: "py", subdirectory: "Fixtures"))
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        task.arguments = ["python3", script.path, bin.appendingPathComponent("inzone-service").path,
+                          bin.appendingPathComponent("inzonectl").path]
+        try task.run()
+        task.waitUntilExit()
+        XCTAssertEqual(task.terminationStatus, 0)
+    }
+
     func testClientRejectsUnknownMethodBeforeOpeningSessionBus() {
         var response: UnsafeMutablePointer<CChar>?
         var message: UnsafeMutablePointer<CChar>?

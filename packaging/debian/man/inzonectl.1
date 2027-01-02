@@ -1,0 +1,59 @@
+.TH INZONECTL 1 "2027-01-01" "inzone-linux" "User Commands"
+.SH NAME
+inzonectl \- manage INZONE profiles, playback and headset settings over D-Bus
+.SH SYNOPSIS
+.B inzonectl
+.RB [ \-\-json ]
+.RI [ command ]
+.SH DESCRIPTION
+Run as the desktop user. The session bus activates
+.B inzone-service
+on demand. With no arguments, print usage.
+.SH COMMANDS
+.TP
+.B status
+Read the full service state.
+.TP
+.B profile
+List, activate, restore, create, clone, rename, delete or edit a profile.
+Inactive edits are saved without switching audio.
+.TP
+.B preset
+List or apply Sony presets.
+.TP
+.B settings
+Show, import or export saved settings.
+.TP
+.B device
+Read headset state or set a supported field. Firmware versions are read-only.
+.TP
+.B host
+Read or set host audio levels.
+.TP
+.B automation
+List, bind, remove, enable or disable application rules.
+.TP
+.B windows
+Read, import or export Windows profiles. File indices start at one.
+.TP
+.B personalize
+Import or reset personal filters and inspect or retry cleanup.
+.TP
+.B gui
+Launch the desktop interface.
+.SH EXIT STATUS
+Zero indicates success. Codes 1, 2 and 3 indicate an operation failure,
+an invalid request or an unavailable service. Code 4 means the device or
+profile was busy before a write. Code 5 means the outcome is uncertain.
+Check the current state before retrying.
+.SH EXAMPLES
+.EX
+inzonectl profile list
+inzonectl profile activate music
+inzonectl profile set music playback_frames null
+inzonectl \-\-json device status
+.EE
+.SH SEE ALSO
+.BR inzone-service (1),
+.BR inzone-tools (1),
+.BR inzone-profile (1)
