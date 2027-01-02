@@ -8,10 +8,16 @@ private final class RecordingBackend: ControlBackend {
     var requests: [ControlRequest] = []
     var failure: Error?
     var response: [String: Any] = ["version": 1, "active_profile": "balanced"]
-    func state() throws -> [String: Any] { response }
-    func apply(_ request: ControlRequest) throws {
+    var refreshFailure: Error?
+    func state() throws -> [String: Any] {
+        if let refreshFailure { throw refreshFailure }
+        return response
+    }
+    func query(_ request: ControlRequest) throws -> ControlPayload { .json("[]") }
+    func apply(_ request: ControlRequest) throws -> [String: Any] {
         if let failure { throw failure }
         requests.append(request)
+        return ["effect": "saved"]
     }
 }
 
@@ -73,12 +79,67 @@ final class ControlServiceTests: XCTestCase {
         XCTAssertNotNil(cache.poll(read: busy)["device_error"])
     }
 
+    func testSingleWindowsImportRestoresTemplateUnlessExplicitlyOverridden() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let paths = InzonePaths(home: home)
+        let settings = SettingsStore(paths: paths)
+        try settings.save(["music": ProfileOptions(playbackFrames: 64)])
+        let backend = LiveControlBackend(paths: paths)
+        for frames in [nil, 64] as [Int?] {
+            var fields: [String: Any] = ["EQPreset": "CUSTOM", "ProfileName": "Sample", "EQGain_1kHz": 3]
+            fields["x-inzone-linux-playback-frames"] = frames
+            let request = try ControlRequest(
+                method: "ImportWindows", first: "music", value: 1,
+                inputs: [Data(try JSONSupport.encode([fields]).utf8)]
+            )
+            let result = try backend.apply(request)
+            XCTAssertEqual(result["effect"] as? String, "saved")
+            XCTAssertEqual(try settings.options("music").playbackFrames, frames)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.activeProfile.path))
+    }
+
     func testGetStateDoesNotApplyAnOperation() throws {
         let backend = RecordingBackend()
         let result = try ControlDispatcher(backend: backend).handle(method: "GetState")
         let state = try XCTUnwrap(JSONSupport.decode(Data(result.utf8)) as? [String: Any])
         XCTAssertEqual(state["active_profile"] as? String, "balanced")
         XCTAssertTrue(backend.requests.isEmpty)
+    }
+
+    func testOnlySuccessfulMutationsProduceSignalsWithoutPrivateResults() throws {
+        let backend = RecordingBackend()
+        let dispatcher = ControlDispatcher(backend: backend)
+        for name in ["GetState", "ExportSettings", "GetPersonalizationCleanupStatus", "ExportWindowsCollection"] {
+            XCTAssertNil(try dispatcher.dispatch(ControlRequest(method: name)).signal)
+        }
+        XCTAssertNil(try dispatcher.dispatch(ControlRequest(method: "ExportWindows", first: "music")).signal)
+        XCTAssertNil(try dispatcher.dispatch(ControlRequest(method: "ListWindows", inputs: [Data()])).signal)
+        XCTAssertTrue(backend.requests.isEmpty)
+        let edit = try ControlRequest(method: "SetProfileOptions", first: "music", second: #"{"drc":1}"#)
+        let reply = try dispatcher.dispatch(edit)
+        guard case .json(let text) = reply.payload else { return XCTFail("Missing JSON reply") }
+        let response = try XCTUnwrap(JSONSupport.decode(Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual((response["result"] as? [String: String])?["effect"], "saved")
+        let state = try XCTUnwrap(reply.signal)
+        XCTAssertNil((try JSONSupport.decode(Data(state.utf8)) as? [String: Any])?["result"])
+        backend.refreshFailure = InzoneError.message("state unavailable")
+        XCTAssertThrowsError(try dispatcher.dispatch(edit)) { error in
+            guard case ControlOperationError.outcomeUnknown = error else { return XCTFail("Unsafe retry classification") }
+        }
+        XCTAssertEqual(backend.requests.count, 2)
+    }
+
+    func testInputBoundsAndSettingsLimit() throws {
+        XCTAssertThrowsError(try ControlRequest(method: "ImportPersonalization", inputs: [Data()]))
+        XCTAssertThrowsError(try ControlRequest(method: "ImportWindows", first: "fps", value: 0, inputs: [Data()]))
+        XCTAssertThrowsError(try ControlRequest(method: "ListWindows", inputs: [Data(count: 16 * 1024 * 1024 + 1)]))
+        XCTAssertThrowsError(try ControlRequest(method: "GetState", inputs: [Data()]))
+        let settings = "{}" + String(repeating: " ", count: 65534)
+        XCTAssertNoThrow(try ControlRequest(method: "ImportSettings", first: settings))
+        XCTAssertThrowsError(try ControlRequest(method: "ImportSettings", first: settings + " "))
+        XCTAssertThrowsError(try ControlRequest(method: "ImportSettings", first: "[]"))
     }
 
     func testTypedRequestsReachBackendAndReturnUpdatedState() throws {
@@ -205,10 +266,16 @@ final class ControlServiceTests: XCTestCase {
             process.waitUntilExit()
             XCTAssertEqual(process.terminationStatus, 0, String(decoding: data, as: UTF8.self))
         }
-        try run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+        let sources = try FileManager.default.contentsOfDirectory(
+            at: root.appendingPathComponent("Sources/InzoneBus"), includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension == "swift" }.map(\.path).sorted()
+        let compiler = ProcessInfo.processInfo.environment["SWIFTC"] ?? "swiftc"
+        try run([compiler, "-swift-version", "6", "-parse-as-library", "-O", "-whole-module-optimization",
+                 "-enable-experimental-feature", "Embedded", "-enforce-exclusivity=unchecked",
+                 "-Xllvm", "-link-embedded-runtime=false",
                  "-I", root.appendingPathComponent("Sources/CInzoneDBus/include").path,
-                 root.appendingPathComponent("Sources/CInzoneDBus/InzoneDBus.c").path,
-                 "-lsystemd", "-o", library.path])
+                 "-I", root.appendingPathComponent("Sources/CSystemd").path,
+                 "-emit-library", "-lsystemd", "-o", library.path] + sources)
         try run(["dbus-run-session", "--", "python3", script.path, binary.path, library.path])
     }
 

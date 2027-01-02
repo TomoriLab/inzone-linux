@@ -1,0 +1,5 @@
+module CSystemd [system] {
+    header "Systemd.h"
+    link "systemd"
+    export *
+}

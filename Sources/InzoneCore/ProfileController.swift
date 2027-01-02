@@ -147,8 +147,7 @@ public final class ProfileController: Sendable {
         var liveState: AppliedProfileState?
         do {
             try settings.save(next)
-            let current = try status()
-            if Self.profiles.contains(current) {
+            if let current = try statusIfConfigured(), Self.profiles.contains(current) {
                 liveState = try apply(current)
                 try AutomationStore(paths: paths).markManual()
             }
@@ -208,12 +207,22 @@ public final class ProfileController: Sendable {
     public func importWindowsCollection(
         _ path: URL, mode: SoundProfileImportMode = .append
     ) throws -> SoundProfileImportOutcome {
+        try importWindowsCollection(SonyPresets(paths: paths).readWindows(path), mode: mode)
+    }
+
+    public func importWindowsCollection(_ data: Data, mode: SoundProfileImportMode) throws -> SoundProfileImportOutcome {
+        try importWindowsCollection(SonyPresets(paths: paths).decodeWindows(data), mode: mode)
+    }
+
+    private func importWindowsCollection(
+        _ imported: [WindowsSoundProfile], mode: SoundProfileImportMode
+    ) throws -> SoundProfileImportOutcome {
         let lock = try switchLock()
         defer { withExtendedLifetime(lock) {} }
         let store = SoundProfileStore(paths: paths)
         let previous = try store.load()
         let records = try SonyPresets(paths: paths).importWindowsCollection(
-            path, existingRecords: previous
+            imported, existingRecords: previous
         )
         if mode == .append {
             let available = max(0, SoundProfileStore.maximumProfileCount - previous.count)
@@ -281,6 +290,23 @@ public final class ProfileController: Sendable {
     public func importPersonalizationResult(
         hki: URL, ba: URL, allowReplacing: Bool = false
     ) throws -> PersonalizationImportOutcome {
+        try importPersonalizationInputs(allowReplacing: allowReplacing) {
+            try (Personalization.readFile(hki), Personalization.readFile(ba))
+        }
+    }
+
+    public func importPersonalizationResult(
+        hki: Data, ba: Data, allowReplacing: Bool
+    ) throws -> PersonalizationImportOutcome {
+        guard hki.count <= Personalization.maximumInputSize, ba.count <= Personalization.maximumInputSize else {
+            throw InzoneError.message("Filter file size limit exceeded")
+        }
+        return try importPersonalizationInputs(allowReplacing: allowReplacing) { (hki, ba) }
+    }
+
+    private func importPersonalizationInputs(
+        allowReplacing: Bool, read: () throws -> (Data, Data)
+    ) throws -> PersonalizationImportOutcome {
         let lock = try switchLock()
         defer { withExtendedLifetime(lock) {} }
         let active = try activeProfileForAssetMutation()
@@ -292,8 +318,8 @@ public final class ProfileController: Sendable {
         var previousLiveState: AppliedProfileState?
         var activationAttempted = false
         do {
-            return try Personalization.importFilesOutcome(
-                paths: paths, hki: hki, ba: ba, allowReplacing: allowReplacing
+            return try Personalization.importInputsOutcome(
+                paths: paths, read: read, allowReplacing: allowReplacing
             ) {
                 if reapply, let active {
                     activationAttempted = true

@@ -11,6 +11,17 @@ user session bus. The GUI uses this API through asynchronous calls.
 | Interface | `dev.zeroday0619.Control1` |
 | State schema version | `1` |
 
+Current clients send `SetProfileOptionsWithResult`, `ApplyPresetWithResult`
+and `CreateProfileWithResult` for edits and creation. They take the same
+arguments as the original methods below. The service retains the original
+names for older clients. If the current service lacks a result-bearing
+method, clients must request an upgrade without retrying the legacy method.
+That prevents an old service from activating an inactive profile or
+creating a profile without returning its identifier.
+
+`org.freedesktop.DBus.Properties.GetAll` returns an empty dictionary for
+`Control1`. The interface exposes its state through methods and signals.
+
 ## Read current state
 
 ```sh
@@ -30,8 +41,10 @@ device lock. Background reads never wait for the lock.
 
 ## Methods and notifications
 
-Every method returns a UTF-8 JSON state document as D-Bus type `s`. A successful
-mutation also emits `StateChanged(s stateJSON)`.
+Queries never emit a signal. Each successful mutation returns the updated state
+as a UTF-8 JSON string and emits `StateChanged(s stateJSON)`. Only the reply
+includes operation-specific `result` fields such as `id` or `effect` (`saved` or
+`applied`). Signals contain no imported files, exported data or reply metadata.
 
 | Method | Input signature | Arguments |
 | --- | --- | --- |
@@ -42,12 +55,35 @@ mutation also emits `StateChanged(s stateJSON)`.
 | `SetPlaybackVolume` | `si` | Expected active sink name and volume in percent (0 to 100). The service rechecks both the profile and the default sink under the switch lock. |
 | `SetHostField` | `si` | Host audio field name, integer value |
 | `CreateProfile` | `ss` | New display name, base profile identifier |
+| `CloneProfile` | `ss` | Source identifier and optional name. An empty name preserves the source name. |
 | `RenameProfile` | `ss` | Custom profile identifier, new display name |
 | `DeleteProfile` | `s` | Inactive, unreferenced custom profile identifier |
 | `ApplyPreset` | `ss` | Profile identifier, Sony preset identifier |
 | `BindApplication` | `ssi` | Executable name/path, profile identifier, priority (-1000 to 1000) |
 | `RemoveApplication` | `s` | Executable name/path |
 | `SetAutomationEnabled` | `b` | Enable or disable the existing automatic profile service |
+
+### File and personalization methods
+
+| Method | Input | Output | Behavior |
+| --- | --- | --- | --- |
+| `ExportSettings` | empty | `s` | Query the saved settings as JSON |
+| `ImportSettings` | `s` | `s` | Validate and save settings JSON, then reapply an active built-in profile |
+| `ListWindows` | `h` | `s` | Query Windows entries with one-based indices |
+| `ImportWindows` | `shi` | `s` | Update a profile using the file and one-based index |
+| `ExportWindows` | `s` | `h` | Export a profile by ID |
+| `ImportWindowsCollection` | `h` | `s` | Append profiles with new IDs |
+| `ReplaceWindowsCollection` | `h` | `s` | Replace the custom collection and preserve referenced IDs |
+| `ExportWindowsCollection` | empty | `h` | Export the custom collection |
+| `ImportPersonalization` | `hhb` | `s` | Import the HKI and BA descriptors. The boolean explicitly authorizes replacement. |
+| `ResetPersonalization` | empty | `s` | Revert profiles to standard filters |
+| `RetryPersonalizationCleanup` | empty | `s` | Retry cleanup of retired banks |
+| `GetPersonalizationCleanupStatus` | empty | `s` | Query pending cleanup entries |
+
+Clients open local files and publish exports atomically. Each input descriptor
+must reference a regular file of at most 16 MiB. The service takes a bounded
+copy from offset zero without changing the sender's offset. Input seals are
+optional. The service returns Windows exports in sealed memory files.
 
 Clients must refresh periodically to observe changes made through the CLI,
 headset buttons, or automatic switching. Those changes appear in `GetState` but
@@ -72,12 +108,15 @@ do not emit this service's signal.
 | Condition | Result |
 | --- | --- |
 | Invalid arguments | `dev.zeroday0619.Error.InvalidRequest` |
-| Lock unavailable before a device write | `dev.zeroday0619.Error.Busy` |
+| Lock unavailable before a write | `dev.zeroday0619.Error.Busy` |
+| Device unavailable before a write | `dev.zeroday0619.Error.DeviceUnavailable` |
+| Successful write followed by a failed refresh | `dev.zeroday0619.Error.OutcomeUnknown`. Refresh before taking further action. |
 | Controller failure | `dev.zeroday0619.Error.OperationFailed` with the underlying diagnostic |
 | Malformed method signature | D-Bus rejects the request before dispatch |
 
 String limits are 4 KiB for the first argument and 64 KiB for the second,
-measured in UTF-8 bytes. When a method fails, clients should preserve their
+measured in UTF-8 bytes. `ImportSettings` and `ExportSettings` allow 64 KiB of
+settings JSON. When a method fails, clients should preserve their
 previous state and display the diagnostic.
 
 ## State document
@@ -93,8 +132,10 @@ previous state and display the diagnostic.
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
+| `supports_playback_volume` | Whether the service distinguishes the active playback output from hardware volume controls. |
 | `playback_sink` | Current default sink when it matches the active INZONE profile. Omitted when the route cannot be verified. |
 | `host_levels` | `playback_volume` tracks `playback_sink`. The hardware fields `game_volume`, `chat_volume`, `mic_volume` and `mic_mute` remain independent. |
+| `automation_rules_error`, `automation_status_error` | Separate diagnostics for loading rules and querying the systemd unit. The combined `automation_error` remains available to older clients. |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |
 | `profile_error`, `device_error`, `audio_error`, `automation_error` | Empty string on success; otherwise the diagnostic for that subsystem. `audio_error` starts with the unmet requirement when PipeWire is older than 1.4 or WirePlumber older than 0.5 |
 
@@ -114,9 +155,12 @@ operations in the selected home directory. It rejects profile activation, DSP
 changes, hardware writes, and automation service changes. Use a temporary `HOME`
 for integration tests to isolate saved settings.
 
-## C client API
+## Embedded Swift transport
 
-`Sources/CInzoneDBus/include/InzoneDBus.h` accepts only the listed methods. Calls
-return zero on success and a negative error code on failure. Release returned
-owned strings with `inzone_dbus_free`. SwiftPM and the Qt GUI CMake build share
-the same C module.
+[InzoneBus](../Sources/InzoneBus/) implements the client, introspection,
+server loop and descriptor transfers in Embedded Swift. It calls libsystemd
+directly. [InzoneDBus.h](../Sources/CInzoneDBus/include/InzoneDBus.h) declares
+the ABI shared by the GUI and service. The original `inzone_dbus_call` entry
+point remains available. `inzone_dbus_call_full` accepts descriptors and
+returns the D-Bus error name separately. Callers release strings with
+`inzone_dbus_free` and close each received descriptor.

@@ -95,6 +95,11 @@ public struct SonyPresets {
             if chunk.isEmpty { break }
             data.append(chunk)
         }
+        return try decodeWindows(data)
+    }
+
+    public func decodeWindows(_ input: Data) throws -> [WindowsSoundProfile] {
+        var data = input
         guard data.count <= Self.maximumWindowsCollectionSize else {
             throw InzoneError.message("The Windows JSON file exceeds 16 MiB.")
         }
@@ -125,8 +130,13 @@ public struct SonyPresets {
     public func importWindowsCollection(
         _ path: URL, existingRecords: [SoundProfileRecord] = []
     ) throws -> [SoundProfileRecord] {
+        try importWindowsCollection(readWindows(path), existingRecords: existingRecords)
+    }
+
+    func importWindowsCollection(
+        _ imported: [WindowsSoundProfile], existingRecords: [SoundProfileRecord]
+    ) throws -> [SoundProfileRecord] {
         _ = try SoundProfileStore.validate(existingRecords)
-        let imported = try readWindows(path)
         let validIdentifierCounts = Dictionary(
             grouping: imported.compactMap { profile -> String? in
                 guard let identifier = profile.identifier, UUID(uuidString: identifier) != nil else { return nil }
@@ -199,35 +209,38 @@ public struct SonyPresets {
         _ profiles: [SoundProfileRecord], to path: URL,
         allowOverwrite: Bool = true
     ) throws {
+        try AtomicFile.write(encodeWindowsCollection(profiles), to: path, replacing: allowOverwrite)
+    }
+
+    public func encodeWindowsCollection(_ profiles: [SoundProfileRecord]) throws -> Data {
         _ = try SoundProfileStore.validate(profiles)
-        let items = try profiles.map { try windowsItem(for: $0) }
-        try Self.writeWindowsItems(items, to: path, allowOverwrite: allowOverwrite)
+        return try Self.encodeWindowsItems(profiles.map { try windowsItem(for: $0) })
     }
 
     public func exportWindows(
         profile: String, to path: URL,
         allowOverwrite: Bool = true
     ) throws {
+        try AtomicFile.write(encodeWindows(profile: profile), to: path, replacing: allowOverwrite)
+    }
+
+    public func encodeWindows(profile: String) throws -> Data {
         let resolved = try SettingsStore(paths: paths).resolvedProfile(profile)
         let record = try SoundProfileStore(paths: paths).profile(resolved.identifier) ?? SoundProfileRecord(
             identifier: UUID().uuidString.lowercased(),
             name: resolved.isBuiltIn ? resolved.identifier : resolved.name,
             templateProfile: resolved.templateProfile, options: resolved.options
         )
-        let item = try windowsItem(for: record)
-        try Self.writeWindowsItems([item], to: path, allowOverwrite: allowOverwrite)
+        return try Self.encodeWindowsItems([windowsItem(for: record)])
     }
 
-    private static func writeWindowsItems(
-        _ items: [[String: Any]], to path: URL,
-        allowOverwrite: Bool
-    ) throws {
+    private static func encodeWindowsItems(_ items: [[String: Any]]) throws -> Data {
         let text = try JSONSupport.encode(items, pretty: true) + "\n"
         let data = Data(text.utf8)
         guard data.count <= Self.maximumWindowsCollectionSize else {
             throw InzoneError.message("The Windows sound profile collection must be no larger than 16 MiB.")
         }
-        try AtomicFile.write(data, to: path, replacing: allowOverwrite)
+        return data
     }
 
     private func decodeWindowsItem(_ fields: [String: Any]) throws -> WindowsSoundProfile {

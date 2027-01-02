@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := all
 
 SWIFT ?= swift
-SWIFTC ?= $(if $(findstring /,$(SWIFT)),$(dir $(SWIFT))swiftc,swiftc)
+SWIFTC ?= $(if $(findstring /,$(SWIFT)),$(shell dirname -- "$(SWIFT)")/swiftc,swiftc)
 SWIFT_FLAGS ?=
 SWIFT_CONFIGURATION ?= release
 SWIFT_BINARY ?= $(CURDIR)/.build/$(SWIFT_CONFIGURATION)/inzone-profile
@@ -16,8 +16,9 @@ DEB_BUILD_DIRECTORY ?= $(CURDIR)/build/debian
 DEB_CMAKE_FLAGS ?=
 
 # Swift must use its own Clang and linker instead of inherited C build overrides.
-SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS
-GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(dir $(SWIFTC)):)$(PATH)"
+SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS SWIFTC="$(SWIFTC)" \
+	INZONE_SWIFT_RESOURCES="$$("$(SWIFTC)" -print-target-info | sed -n 's/.*"runtimeResourcePath"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(shell dirname -- "$(SWIFTC)"):)$(PATH)"
 
 .PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb
 
