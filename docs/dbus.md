@@ -138,6 +138,7 @@ previous state and display the diagnostic.
 | `profiles` | Array of objects with `id`, `name`, `template`, `built_in`, and `options` |
 | `playback_frame_choices` | Allowed numeric frame sizes. Each profile reports `template_playback_frames`, `playback_frames_inherited` and the resolved `options.playback_frames`. These per-profile values replace the global `default_playback_frames`. |
 | `presets` | Object mapping Sony preset identifiers to display names |
+| `preset_equalizers` | Object mapping Sony preset identifiers to their ten band gains in dB, for previewing a preset before `ApplyPreset`. Empty when the preset bank is not installed. |
 | `device` | Headset status with `connected`, hardware `fields`, and available battery, firmware, microphone, and Bluetooth state. An H9 II model report adds `device_name` with the product name, including the FNATIC Edition when identified. |
 | `device.incomplete_reports` | Optional list of report names that timed out. Only uninterrupted observations retain their last verified values and revisions. A disconnect or notification gap clears that history. |
 | `device_stale`, `device_age_ms` | A busy device lock allows reuse of a connected snapshot for less than 15 seconds. Its age is in milliseconds. A disconnect or other read failure clears the cache. |

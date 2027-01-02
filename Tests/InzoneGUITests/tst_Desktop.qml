@@ -61,7 +61,8 @@ TestCase {
                                 {name: "ambient_level", label: "Ambient level", values: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20], labels: []},
                                 {name: "voice_focus", label: "Voice focus", values: [0,1], labels: ["Off","On"]}],
                 host_levels: {game_volume: 60, chat_volume: 50, mic_volume: 70, mic_mute: false},
-                presets: {flat: "Flat"}, automation: {enabled: false, rules: []}};
+                presets: {flat: "Flat", fps1: "FPS 1"},
+                preset_equalizers: {flat: [0,0,0,0,0,0,0,0,0,0], fps1: [-6,-2,2,3,2,0,2,3,1,-2]}, automation: {enabled: false, rules: []}};
     }
     function verifyRendered(item) {
         // An idle Wayland window presents a new frame only after an update is requested.
@@ -711,6 +712,28 @@ TestCase {
         wait(30);
         verify(!page.equalizerDirty);
         compare(page.equalizerDraft[2], -4);
+    }
+    function test_presetSelectionPreviewsBandsUntilApplied() {
+        var page = control("soundPage");
+        var picker = control("presetSelector");
+        picker.currentIndex = 1;
+        picker.activated(1);
+        verify(page.equalizerDirty);
+        compare(page.equalizerDraft, [-6,-2,2,3,2,0,2,3,1,-2]);
+        compare(control("equalizerBand0").value, -6);
+        compare(mockBackend.calls.length, 0);
+        control("equalizerApplyButton").clicked();
+        compare(mockBackend.calls[0].method, "ApplyPreset");
+        compare(mockBackend.calls[0].first, "balanced");
+        compare(mockBackend.calls[0].second, "fps1");
+        mockBackend.busy = false;
+        wait(30);
+        verify(!page.equalizerDirty);
+        picker.activated(1);
+        page.changeBand(0, 4);
+        control("equalizerApplyButton").clicked();
+        compare(mockBackend.calls[1].method, "SetProfileOptions");
+        compare(JSON.parse(mockBackend.calls[1].second).eq, [4,-2,2,3,2,0,2,3,1,-2]);
     }
     function test_backgroundRefreshPreservesDraft() {
         var page = control("soundPage");
